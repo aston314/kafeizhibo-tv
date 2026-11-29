@@ -78,6 +78,27 @@ h1 { margin:0; font-size:1.7em; line-height:1.1; font-weight:700; letter-spacing
 .settings-download { display:none; margin-top:.8em; padding:.6em 1em; border:0; border-radius:.35em; background:#263237; color:#f1f3f2; font-weight:700; }
 .settings-download.is-visible { display:inline-block; }
 .settings-download:focus, .settings-download:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a; }
+.standings-page { min-height:100%; padding:.8em .35em 3em; }
+.standings-heading { display:flex; align-items:flex-end; justify-content:space-between; margin:1.1em .5em .8em; }
+.standings-heading h2 { margin:0; color:#f1f3f2; font-size:1.35em; }
+.standings-heading p { margin:.3em 0 0; color:#aeb7ba; }
+.standings-heading > span { color:#b9d8ff; font-size:.86em; }
+.standings-tabs { display:flex; flex-wrap:wrap; margin:.3em .1em .75em; }
+.standings-tab { margin:.25em; padding:.48em .8em; border:0; border-radius:.4em; background:#20292d; color:#aeb7ba; font-weight:700; }
+.standings-tab.is-active { background:#ff7a1a; color:#1a0d02; }
+.standings-table-wrap { width:100%; max-height:calc(100vh - 14em); overflow:auto; border:1px solid #2a3236; border-radius:.65em; background:#181d20; }
+.standings-table { width:100%; min-width:46em; border-collapse:collapse; color:#dce2e2; font-size:.9em; }
+.standings-table th, .standings-table td { padding:.7em .55em; border-bottom:1px solid #2a3236; text-align:center; white-space:nowrap; }
+.standings-table thead th { color:#aeb7ba; background:#20272b; font-size:.86em; font-weight:700; }
+.standing-group-row th { padding:.6em .75em; color:#ffcf91; background:#20272b; text-align:left; font-size:1em; }
+.standings-table tbody tr:last-child th, .standings-table tbody tr:last-child td { border-bottom:0; }
+.standings-table .standing-team { width:30%; text-align:left; }
+.standing-team-inner { display:flex; align-items:center; min-width:0; }
+.standing-logo { width:1.65em; height:1.65em; margin-right:.55em; object-fit:contain; }
+.standing-rank { width:3em; color:#aeb7ba; font-weight:700; }
+.standing-points { color:#ffcf91; font-weight:800; }
+.standings-table .standing-row:focus, .standings-table .standing-row:hover { outline:0; background:#242e32; box-shadow:inset 0 0 0 2px #ff7a1a; }
+@media (max-width:1199px) { .standings-heading h2 { font-size:1.15em; } }
 .section-spacer { height:.4em; }
 .section-head { display:flex; align-items:center; justify-content:space-between; margin:1.5em 0 .75em; }
 .section-title { margin:0; color:#aeb7ba; font-size:1.1em; font-weight:700; }

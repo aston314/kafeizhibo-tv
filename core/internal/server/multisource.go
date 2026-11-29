@@ -85,6 +85,8 @@ func (s *Server) apiV2(w http.ResponseWriter, r *http.Request) {
 		s.checkForUpdate(w, r)
 	case r.URL.Path == "/api/v2/feed":
 		s.aggregateFeed(w, r)
+	case r.URL.Path == "/api/v2/standings":
+		s.xixiStandings(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v2/room/"):
 		s.unifiedRoom(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v2/play/"):
@@ -92,6 +94,34 @@ func (s *Server) apiV2(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (s *Server) xixiStandings(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("source") != "" && r.URL.Query().Get("source") != "xixi" {
+		http.NotFound(w, r)
+		return
+	}
+	query := url.Values{}
+	if league := strings.TrimSpace(r.URL.Query().Get("leagueSlug")); league != "" {
+		query.Set("leagueSlug", league)
+	}
+	if s.fixture {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "code": 0, "data": fixtureXixiStandings(query.Get("leagueSlug"))})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.feedTimeout)
+	defer cancel()
+	body, _, err := s.fetchSource(ctx, "xixi", "/api/v1/standings/page", query, true)
+	if err != nil {
+		writeUpstreamError(w, "xixi", err)
+		return
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil || asSlice(payload["tabs"]) == nil {
+		http.Error(w, "invalid standings response", http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "code": 0, "data": json.RawMessage(body)})
 }
 
 func (s *Server) checkForUpdate(w http.ResponseWriter, r *http.Request) {
@@ -1196,6 +1226,24 @@ func fixtureFeedItems(source, view, category string) []feedItem {
 		return []feedItem{item}
 	}
 	return []feedItem{}
+}
+
+func fixtureXixiStandings(league string) map[string]interface{} {
+	tab := map[string]interface{}{"leagueSlug": "premier-league", "league": "英超", "sport": "足球", "season": "2026-2027"}
+	nbaTab := map[string]interface{}{"leagueSlug": "nba", "league": "NBA", "sport": "篮球", "season": "2026-2027"}
+	tabs := []interface{}{tab, nbaTab}
+	if league == "nba" {
+		return map[string]interface{}{"tabs": tabs, "standing": map[string]interface{}{"leagueSlug": "nba", "league": "NBA", "sport": "篮球", "season": "2026-2027", "rows": []interface{}{
+			map[string]interface{}{"group": "东部", "rank": 1, "team": "76人", "wins": 16, "losses": 5, "winPercent": 0.762, "gamesBehind": nil, "streak": "1连负"},
+			map[string]interface{}{"group": "东部", "rank": 2, "team": "尼克斯", "wins": 15, "losses": 5, "winPercent": 0.75, "gamesBehind": 0.5, "streak": "2连胜"},
+			map[string]interface{}{"group": "西部", "rank": 1, "team": "马刺", "wins": 16, "losses": 4, "winPercent": 0.8, "gamesBehind": nil, "streak": "1连胜"},
+			map[string]interface{}{"group": "西部", "rank": 2, "team": "掘金", "wins": 15, "losses": 5, "winPercent": 0.75, "gamesBehind": 1, "streak": "1连负"},
+		}}}
+	}
+	return map[string]interface{}{"tabs": tabs, "standing": map[string]interface{}{"leagueSlug": "premier-league", "league": "英超", "sport": "足球", "season": "2026-2027", "rows": []interface{}{
+		map[string]interface{}{"rank": 1, "team": "阿森纳", "played": 11, "wins": 9, "draws": 1, "losses": 1, "goalsFor": 17, "goalsAgainst": 7, "points": 28},
+		map[string]interface{}{"rank": 2, "team": "布莱顿", "played": 11, "wins": 7, "draws": 1, "losses": 3, "goalsFor": 26, "goalsAgainst": 9, "points": 22},
+	}}}
 }
 
 func fixtureRoom(source, id, kind string) map[string]interface{} {

@@ -3,7 +3,7 @@
   if (!NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
   var categories = [{ id: 'all', label: '全部' }, { id: 'hot', label: '热门' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '3', label: '网球' }, { id: '19', label: '台球' }];
   var sources = [{ id: 'all', label: '全部来源' }, { id: 'doubao', label: '豆包直播' }, { id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }];
-  var pages = { home: ['首页', '首页'], live: ['全部直播', '全部直播'], schedule: ['赛程', '赛程'], replay: ['录像回放', '录像回放'], support: ['打赏', '打赏'], settings: ['设置', '设置'] };
+  var pages = { home: ['首页', '首页'], live: ['全部直播', '全部直播'], schedule: ['赛程', '赛程'], replay: ['录像回放', '录像回放'], standings: ['积分榜', '积分榜'], support: ['打赏', '打赏'], settings: ['设置', '设置'] };
   var PAGE_SIZE = 12;
   var state = { page: 'home', category: 'all', source: 'doubao', request: 0, cards: [], room: null, focused: null, hls: null, feeds: {}, loadingMore: false, supportModal: false, supportPrevious: null, appVersion: '', appVersionCode: 0, update: null };
   var content = document.getElementById('page-content');
@@ -23,6 +23,11 @@
   var activeFeedRequest = null;
   var activeMoreRequest = null;
   var activeAllPager = null;
+  var activeStandingsRequest = null;
+  var standingsRequest = 0;
+  var standingsLeague = '';
+  var standingsFocus = null;
+  var focusRevision = 0;
   var coreRecoveryPending = false;
   if (window.KafeiTVApp) document.documentElement.classList.add('android-app');
   var paginationObserver = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
@@ -195,7 +200,7 @@
       done(null, { items: Array.isArray(data.items) ? data.items : [], total: data.total == null ? null : Number(data.total), hasMore: !!data.hasMore, nextCursor: data.nextCursor || '', sources: result.sources || {} });
     } });
   }
-  function renderState(title, message, retry) { content.innerHTML = '<div class="state-panel">' + (title === '正在加载' ? '<div class="state-spinner" role="progressbar" aria-label="正在加载"></div>' : '') + '<div class="state-title">' + escapeHTML(title) + '</div><div>' + escapeHTML(message) + '</div>' + (retry ? '<button class="retry-button focusable" data-action="retry" data-focus="retry">重试</button>' : '') + '</div>'; if (retry) { var button = content.querySelector('[data-action="retry"]'); button.addEventListener('click', function () { loadPage(); }); focusById('retry'); } }
+  function renderState(title, message, retry, retryAction, focusRetry) { content.innerHTML = '<div class="state-panel">' + (title === '正在加载' ? '<div class="state-spinner" role="progressbar" aria-label="正在加载"></div>' : '') + '<div class="state-title">' + escapeHTML(title) + '</div><div>' + escapeHTML(message) + '</div>' + (retry ? '<button class="retry-button focusable" data-action="retry" data-focus="retry">重试</button>' : '') + '</div>'; if (retry) { var button = content.querySelector('[data-action="retry"]'); button.addEventListener('click', retryAction || function () { loadPage(); }); if (focusRetry !== false) focusById('retry'); } }
   function renderCoreError(message) {
     var automatic = window.KafeiTVApp && typeof window.KafeiTVApp.recoverCore === 'function';
     content.innerHTML = '<div class="state-panel">' + (automatic ? '<div class="state-spinner" role="progressbar" aria-label="正在重新连接"></div>' : '') + '<div class="state-title">连接中断</div><div>' + escapeHTML(automatic ? '正在重新连接…' : message || '请按确认重新连接。') + '</div><button class="retry-button focusable" data-action="core-retry" data-focus="core-retry">重新连接</button></div>';
@@ -274,6 +279,69 @@
       state.appVersionCode = Number(health.versionCode || state.appVersionCode || 0);
       var version = document.getElementById('settings-version'); if (version) version.textContent = state.appVersion || '未知';
     });
+  }
+  function standingsMarkup(data) {
+    var tabs = Array.isArray(data.tabs) ? data.tabs : [];
+    var standing = data.standing || {};
+    var rows = Array.isArray(standing.rows) ? standing.rows : [];
+    var basketball = standing.sport === '篮球';
+    var tabsHTML = '<div class="standings-tabs" role="tablist" aria-label="联赛积分榜">' + tabs.map(function (tab) {
+      var slug = tab.leagueSlug || '';
+      return '<button class="standings-tab focusable ' + (slug === (standing.leagueSlug || '') ? 'is-active' : '') + '" data-standing-league="' + escapeHTML(slug) + '" data-focus="standing-' + escapeHTML(slug) + '" role="tab" aria-selected="' + (slug === (standing.leagueSlug || '')) + '">' + escapeHTML(tab.league || slug) + '</button>';
+    }).join('') + '</div>';
+    var head = basketball ? '<th>#</th><th class="standing-team">球队</th><th>胜</th><th>负</th><th>胜率</th><th>胜差</th><th>近况</th>' : '<th>#</th><th class="standing-team">球队</th><th>场</th><th>胜</th><th>平</th><th>负</th><th>进/失</th><th>净胜</th><th>积分</th>';
+    function percent(value) {
+      if (value == null || value === '') return '';
+      var number = Number(value);
+      if (!isFinite(number)) return String(value);
+      return (number <= 1 ? number * 100 : number).toFixed(1) + '%';
+    }
+    var groups = [];
+    rows.forEach(function (row) {
+      var group = row.group || '';
+      var bucket = groups.filter(function (entry) { return entry.name === group; })[0];
+      if (!bucket) { bucket = { name: group, rows: [] }; groups.push(bucket); }
+      bucket.rows.push(row);
+    });
+    var rowIndex = 0;
+    var body = groups.map(function (group) {
+      var groupHeading = group.name ? '<tr class="standing-group-row"><th colspan="' + (basketball ? '7' : '9') + '">' + escapeHTML(group.name) + '</th></tr>' : '';
+      var groupRows = group.rows.map(function (row) {
+        var logo = row.logoPath || row.logo_path || '';
+        var team = row.team || row.name || '';
+        var goals = row.goalsFor == null && row.goalsAgainst == null ? '' : String(row.goalsFor == null ? '' : row.goalsFor) + '/' + String(row.goalsAgainst == null ? '' : row.goalsAgainst);
+        var basketballCells = '<td>' + escapeHTML(row.wins == null ? '' : row.wins) + '</td><td>' + escapeHTML(row.losses == null ? '' : row.losses) + '</td><td>' + escapeHTML(percent(row.winPercent)) + '</td><td>' + escapeHTML(row.gamesBehind == null ? '-' : row.gamesBehind) + '</td><td>' + escapeHTML(row.streak == null ? '' : row.streak) + '</td>';
+        var soccerCells = '<td>' + escapeHTML(row.played == null ? '' : row.played) + '</td><td>' + escapeHTML(row.wins == null ? '' : row.wins) + '</td><td>' + escapeHTML(row.draws == null ? '' : row.draws) + '</td><td>' + escapeHTML(row.losses == null ? '' : row.losses) + '</td><td>' + escapeHTML(goals) + '</td><td>' + escapeHTML(row.goalsFor == null || row.goalsAgainst == null ? '' : Number(row.goalsFor) - Number(row.goalsAgainst)) + '</td><td class="standing-points">' + escapeHTML(row.points == null ? '' : row.points) + '</td>';
+        var currentIndex = rowIndex++;
+        return '<tr class="standing-row focusable" tabindex="0" data-focus="standing-row-' + currentIndex + '"><td class="standing-rank">' + escapeHTML(row.rank == null ? '' : row.rank) + '</td><th class="standing-team"><span class="standing-team-inner">' + (logo ? '<img src="' + escapeHTML(logo) + '" alt="" class="standing-logo">' : '') + '<span>' + escapeHTML(team) + '</span></span></th>' + (basketball ? basketballCells : soccerCells) + '</tr>';
+      }).join('');
+      return groupHeading + groupRows;
+    }).join('');
+    var table = rows.length ? '<div class="standings-table-wrap"><table class="standings-table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' : '<div class="state-panel"><div>暂无积分榜数据</div></div>';
+    return '<section class="standings-page" aria-labelledby="standings-title"><div class="standings-heading"><div><h2 id="standings-title">' + escapeHTML(standing.league || '积分榜') + '</h2><p>' + escapeHTML(standing.season || '') + (standing.sport ? ' · ' + escapeHTML(standing.sport) : '') + '</p></div><span>西西直播</span></div>' + tabsHTML + table + '</section>';
+  }
+  function loadStandings(leagueSlug, restoreFocus) {
+    var request = ++standingsRequest;
+    var entryFocusRevision = focusRevision;
+    standingsLeague = leagueSlug || standingsLeague;
+    if (activeStandingsRequest) { activeStandingsRequest.abort(); activeStandingsRequest = null; }
+    content.innerHTML = '<div class="state-panel"><div class="state-spinner" role="progressbar" aria-label="正在加载"></div><div class="state-title">正在加载积分榜</div></div>';
+    activeStandingsRequest = get('/api/v2/standings', { source: 'xixi', leagueSlug: standingsLeague }, function (err, response) {
+      if (request !== standingsRequest || state.page !== 'standings') return;
+      activeStandingsRequest = null;
+      var shouldFocus = entryFocusRevision === focusRevision;
+      if (err) { renderState('积分榜加载失败', err.message || '请检查网络连接后重试。', true, function () { loadStandings(standingsLeague); }, shouldFocus); return; }
+      var data = response && response.data || {};
+      standingsLeague = String(data.standing && data.standing.leagueSlug || standingsLeague);
+      content.innerHTML = standingsMarkup(data);
+      content.querySelectorAll('[data-standing-league]').forEach(function (button) { button.addEventListener('click', function () { loadStandings(button.getAttribute('data-standing-league'), button.getAttribute('data-focus')); }); });
+      if (shouldFocus && !focusById(restoreFocus)) focusById('standing-' + standingsLeague);
+    });
+  }
+  function renderStandingsPage(previousFocus) {
+    if (paginationObserver) paginationObserver.disconnect();
+    categorySlot.innerHTML = '';
+    loadStandings(standingsLeague, previousFocus && previousFocus.indexOf('standing-') === 0 ? previousFocus : standingsFocus);
   }
   function readNativeUpdateStatus() {
     if (!window.KafeiUpdate || typeof window.KafeiUpdate.getStatus !== 'function') return;
@@ -361,9 +429,11 @@
   function section(title, items, kind) { if (!items || !items.length) return title ? '<section class="feed-section" data-section-kind="' + kind + '"><div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">暂无内容</span></div><div class="card-grid" data-grid-kind="' + kind + '"></div></section>' : '<div class="state-panel"><div>暂无内容</div></div>'; var head = title ? '<div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">' + items.length + ' 场</span></div>' : ''; return '<section class="feed-section" data-section-kind="' + kind + '">' + head + '<div class="card-grid" data-grid-kind="' + kind + '">' + items.map(function (item) { return matchCard(item, kind); }).join('') + '</div></section>'; }
   function loadPage(restore) {
     var request = ++state.request; var previousFocus = restore || state.focused; var feedKey = state.page + ':' + state.category + ':' + state.source;
+    standingsRequest++;
     if (activeAllPager) { activeAllPager.abort(); activeAllPager = null; }
     if (activeFeedRequest) { activeFeedRequest.abort(); activeFeedRequest = null; }
     if (activeMoreRequest) { activeMoreRequest.abort(); activeMoreRequest = null; }
+    if (activeStandingsRequest) { activeStandingsRequest.abort(); activeStandingsRequest = null; }
     if (paginationObserver) paginationObserver.disconnect();
     state.feeds[feedKey] = { page: 1, hasMore: false, total: null, loading: false, local: null, cursor: '' };
     pageTitle.textContent = pages[state.page][1];
@@ -376,6 +446,10 @@
     }
     if (state.page === 'settings') {
       renderSettingsPage(previousFocus);
+      return;
+    }
+    if (state.page === 'standings') {
+      renderStandingsPage(previousFocus);
       return;
     }
     if (state.source === 'all') { loadAllSources(feedKey, request, previousFocus); return; }
@@ -595,6 +669,7 @@
       else if (direction === 'ArrowRight') {
         if (state.page === 'support') { focusById('support-wechat'); return; }
         if (state.page === 'settings') { focusById('settings-check'); return; }
+        if (state.page === 'standings') { if (!focusById(standingsFocus) && !focusById('standing-' + standingsLeague)) focusById('retry'); return; }
         var firstCard = content.querySelector('.match-card');
         if (firstCard) { focusTarget(firstCard); state.focused = firstCard.getAttribute('data-focus'); return; }
         if (focusById('source-' + state.source)) return;
@@ -607,6 +682,23 @@
       var settingsNext = spatialTarget(current, settingsTargets, direction);
       if (settingsNext) { focusTarget(settingsNext); return; }
       if (direction === 'ArrowLeft' || direction === 'ArrowUp') focusById('nav-settings');
+      return;
+    }
+    if (current.classList.contains('standings-tab')) {
+      var standingTabs = Array.prototype.slice.call(content.querySelectorAll('.standings-tab')); var standingTabIndex = standingTabs.indexOf(current);
+      if (direction === 'ArrowLeft' && standingTabIndex > 0) focusTarget(standingTabs[standingTabIndex - 1]);
+      else if (direction === 'ArrowLeft') focusById('nav-standings');
+      else if (direction === 'ArrowRight' && standingTabIndex < standingTabs.length - 1) focusTarget(standingTabs[standingTabIndex + 1]);
+      else if (direction === 'ArrowDown') { var firstStandingRow = content.querySelector('.standing-row'); if (firstStandingRow) focusTarget(firstStandingRow); }
+      else if (direction === 'ArrowUp') focusById('nav-standings');
+      return;
+    }
+    if (current.classList.contains('standing-row')) {
+      var standingRows = Array.prototype.slice.call(content.querySelectorAll('.standing-row')); var standingRowIndex = standingRows.indexOf(current);
+      if (direction === 'ArrowUp' && standingRowIndex > 0) focusTarget(standingRows[standingRowIndex - 1]);
+      else if (direction === 'ArrowUp') { var activeStandingTab = content.querySelector('.standings-tab.is-active'); if (activeStandingTab) focusTarget(activeStandingTab); else focusById('nav-standings'); }
+      else if (direction === 'ArrowDown' && standingRowIndex < standingRows.length - 1) focusTarget(standingRows[standingRowIndex + 1]);
+      else if (direction === 'ArrowLeft') focusById('nav-standings');
       return;
     }
     if (current.classList.contains('support-card')) {
@@ -868,7 +960,7 @@
     if (target && state.room && document.activeElement !== target) { focusTarget(target); if (target.classList.contains('signal-button')) showSignalPanel(); }
   });
   layer.addEventListener('mousemove', function () { if (state.room) showPlayerControls(); });
-  document.addEventListener('focusin', function (event) { var target = event.target; if (target && target.getAttribute) { var id = target.getAttribute('data-focus'); if (id) state.focused = id; if (state.room && layer.contains(target) && target.id !== 'room-video' && target.classList.contains('focusable')) showPlayerControls(); } });
+  document.addEventListener('focusin', function (event) { var target = event.target; if (target && target.getAttribute) { var id = target.getAttribute('data-focus'); if (id) { state.focused = id; focusRevision++; if (state.page === 'standings' && id.indexOf('standing-') === 0) standingsFocus = id; } if (state.room && layer.contains(target) && target.id !== 'room-video' && target.classList.contains('focusable')) showPlayerControls(); } });
   document.addEventListener('fullscreenchange', updateFullscreenControl);
   document.addEventListener('webkitfullscreenchange', updateFullscreenControl);
   window.MingmingTVKey = function (code) { var keys = { 19: 'ArrowUp', 20: 'ArrowDown', 21: 'ArrowLeft', 22: 'ArrowRight', 23: 'Enter', 66: 'Enter', 4: 'Escape' }; var key = keys[code]; if (!key) return; var event = document.createEvent('Event'); event.initEvent('keydown', true, true); Object.defineProperty(event, 'key', { value: key }); document.dispatchEvent(event); };
@@ -878,7 +970,7 @@
   window.KafeiTVResume = function () { readNativeUpdateStatus(); };
   window.KafeiTVSaveState = function () {
     var room = state.room;
-    return { page: state.page, source: state.source, category: state.category, focused: room ? room.previous : state.focused,
+    return { page: state.page, source: state.source, category: state.category, focused: room ? room.previous : state.focused, standingsLeague: standingsLeague, standingsFocus: standingsFocus,
       room: room ? { source: room.source, roomId: room.roomId, matchId: room.matchId, kind: room.kind, title: room.title, signalIndex: room.signalIndex,
         paused: !room.playing && !room.lastError && !layer.classList.contains('is-loading') && !layer.classList.contains('is-buffering') } : null };
   };
@@ -888,6 +980,8 @@
     if (Object.prototype.hasOwnProperty.call(pages, saved.page)) state.page = saved.page;
     if (sources.some(function (source) { return source.id === saved.source; })) state.source = saved.source;
     if (categories.some(function (category) { return category.id === saved.category; })) state.category = saved.category;
+    if (typeof saved.standingsLeague === 'string' && /^[a-z0-9-]{1,80}$/.test(saved.standingsLeague)) standingsLeague = saved.standingsLeague;
+    if (typeof saved.standingsFocus === 'string' && /^standing-[a-zA-Z0-9_-]{1,100}$/.test(saved.standingsFocus)) standingsFocus = saved.standingsFocus;
     state.focused = typeof saved.focused === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(saved.focused) ? saved.focused : 'nav-' + state.page;
     loadPage(state.focused);
     var room = saved.room;

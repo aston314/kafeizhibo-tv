@@ -146,6 +146,80 @@ func TestXixiFailuresUseSourceSpecificMessage(t *testing.T) {
 	}
 }
 
+func TestXixiStandingsEndpointReturnsTabsAndTable(t *testing.T) {
+	var calls atomic.Int32
+	s, upstream := newXixiTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/standings/page" || r.URL.Query().Get("leagueSlug") != "premier-league" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		_, _ = fmt.Fprint(w, `{"tabs":[{"leagueSlug":"premier-league","league":"英超","sport":"足球"}],"standing":{"leagueSlug":"premier-league","league":"英超","sport":"足球","rows":[{"rank":1,"team":"阿森纳","played":11,"wins":9,"draws":1,"losses":1,"goalsFor":17,"goalsAgainst":7,"points":28}]}}`)
+	}))
+	defer upstream.Close()
+	defer s.xixiClient.CloseIdleConnections()
+	for i := 0; i < 2; i++ {
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v2/standings?source=xixi&leagueSlug=premier-league", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+		var payload map[string]interface{}
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		data := asMap(payload["data"])
+		if len(asSlice(data["tabs"])) != 1 || asMap(data["standing"]) == nil {
+			t.Fatalf("standings payload=%v", data)
+		}
+		rows := asSlice(asMap(data["standing"])["rows"])
+		if len(rows) != 1 || firstString(asMap(rows[0]), "team") != "阿森纳" {
+			t.Fatalf("standings rows=%v", rows)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("standings cache calls=%d", calls.Load())
+	}
+}
+
+func TestXixiStandingsKeepsLeagueCachesAndNBAGroupsSeparate(t *testing.T) {
+	var calls atomic.Int32
+	s, upstream := newXixiTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/standings/page" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		_ = json.NewEncoder(w).Encode(fixtureXixiStandings(r.URL.Query().Get("leagueSlug")))
+	}))
+	defer upstream.Close()
+	defer s.xixiClient.CloseIdleConnections()
+	for _, league := range []string{"premier-league", "nba", "premier-league", "nba"} {
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v2/standings?source=xixi&leagueSlug="+league, nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("league=%s status=%d body=%s", league, response.Code, response.Body.String())
+		}
+		var payload map[string]interface{}
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		standing := asMap(asMap(payload["data"])["standing"])
+		if standing["leagueSlug"] != league {
+			t.Fatalf("wrong cached league: %v", standing)
+		}
+		if league == "nba" {
+			rows := asSlice(standing["rows"])
+			if len(rows) != 4 || asMap(rows[0])["group"] != "东部" || asMap(rows[2])["group"] != "西部" || asInt(asMap(rows[0])["rank"]) != 1 || asInt(asMap(rows[2])["rank"]) != 1 || asMap(rows[0])["winPercent"] != 0.762 || asMap(rows[0])["gamesBehind"] != nil {
+				t.Fatalf("NBA fields changed: %v", rows)
+			}
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("expected one upstream request per league, got %d", calls.Load())
+	}
+}
+
 func TestXixiStatusAndSportFilters(t *testing.T) {
 	items := normalizeXixiMatches("schedule", "1", xixiTestMatches())
 	if len(items) != 2 || items[0].Status != "live" || items[1].Status != "upcoming" || items[0].Sport != "足球" {
