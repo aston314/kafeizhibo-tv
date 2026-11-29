@@ -21,6 +21,7 @@ type Server struct {
 	updateProxies     []string
 	client            *http.Client
 	doubaoClient      *http.Client
+	xixiClient        *http.Client
 	feedTimeout       time.Duration
 	roomTimeout       time.Duration
 	playbackTimeout   time.Duration
@@ -36,7 +37,7 @@ type cachedResponse struct {
 }
 
 func New(cfg product.Config, version, instance string, fixture bool) *Server {
-	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), doubaoClient: newUpstreamClient(), feedTimeout: 6 * time.Second, roomTimeout: 6 * time.Second, playbackTimeout: 6 * time.Second, metadata: make(map[string]cachedResponse)}
+	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), doubaoClient: newUpstreamClient(), xixiClient: newUpstreamClient(), feedTimeout: 6 * time.Second, roomTimeout: 6 * time.Second, playbackTimeout: 6 * time.Second, metadata: make(map[string]cachedResponse)}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

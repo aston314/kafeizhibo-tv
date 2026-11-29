@@ -2,10 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { create } = require('../ui/feed-pager.js');
 
-function harness() {
+function harness(sources = ['doubao', 'kafei']) {
   const requests = [], events = [], cards = [];
   const pager = create({
-    sources: ['doubao', 'kafei'],
+    sources,
     request(source, page, cursor, done) {
       const request = { source, page, cursor, done, aborted: false, answered: false };
       requests.push(request);
@@ -120,4 +120,29 @@ test('synchronous request failure does not stop the other source starting', () =
   assert.equal(pager.snapshot().states.doubao.status, 'error');
   assert.equal(pager.snapshot().states.kafei.status, 'ok');
   assert.equal(events.filter(e => e.items.length).length, 1);
+});
+
+test('third source loads independently, retries alone, and leaves both other feeds intact', () => {
+  const h = harness(['doubao', 'kafei', 'xixi']);
+  h.pager.start();
+  assert.deepEqual(h.requests.map(r => r.source), ['doubao', 'kafei', 'xixi']);
+  h.reply('doubao', data('doubao', [1], true, 'db-next'));
+  h.reply('kafei', data('kafei', [2], true, 'kf-next'));
+  h.reply('xixi', null, new Error('HTTP 502'));
+  h.pager.loadMore();
+  assert.deepEqual(h.requests.slice(3).map(r => [r.source, r.page, r.cursor]), [
+    ['doubao', 2, 'db-next'], ['kafei', 2, 'kf-next']
+  ]);
+  h.reply('doubao', data('doubao', [3]));
+  h.reply('kafei', data('kafei', [4]));
+  const before = h.cards.map(card => card.id);
+  h.pager.retry('xixi');
+  assert.deepEqual(h.requests.at(-1).source, 'xixi');
+  assert.deepEqual(h.requests.at(-1).page, 1);
+  assert.deepEqual(h.cards.map(card => card.id), before);
+  h.reply('xixi', data('xixi', [5]));
+  assert.deepEqual(h.cards.map(card => card.source + ':' + card.id), [
+    'doubao:1', 'kafei:2', 'doubao:3', 'kafei:4', 'xixi:5'
+  ]);
+  assert.equal(h.pager.snapshot().failed, false);
 });

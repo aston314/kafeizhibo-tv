@@ -26,6 +26,7 @@ type feedItem struct {
 	PlayID         string      `json:"play_id,omitempty"`
 	Title          string      `json:"title"`
 	LeagueName     string      `json:"league_name,omitempty"`
+	Sport          string      `json:"sport,omitempty"`
 	HomeTeam       string      `json:"home_team,omitempty"`
 	AwayTeam       string      `json:"away_team,omitempty"`
 	HomeTeamLogo   string      `json:"home_team_logo,omitempty"`
@@ -193,7 +194,7 @@ func (s *Server) aggregateFeed(w http.ResponseWriter, r *http.Request) {
 		view = "home"
 	}
 	filter := r.URL.Query().Get("source")
-	if filter != "kafei" && filter != "doubao" {
+	if filter != "kafei" && filter != "doubao" && filter != "xixi" {
 		filter = "all"
 	}
 	category := r.URL.Query().Get("category")
@@ -206,7 +207,7 @@ func (s *Server) aggregateFeed(w http.ResponseWriter, r *http.Request) {
 		size = 30
 	}
 
-	sources := []string{"kafei", "doubao"}
+	sources := []string{"kafei", "doubao", "xixi"}
 	if filter != "all" {
 		sources = []string{filter}
 	}
@@ -336,6 +337,12 @@ func (s *Server) fetchFeed(r *http.Request, source, view, category string, page,
 			query.Set("page", strconv.Itoa(page))
 			query.Set("pageSize", strconv.Itoa(size))
 		}
+	case "xixi":
+		switch view {
+		case "home", "live", "schedule", "replay":
+			requestPath = "/api/v1/matches/window"
+			query = xixiWindowQuery(time.Now())
+		}
 	default:
 		result.State = sourceState{Status: "error", Message: source + ": 未知来源"}
 		return result
@@ -388,7 +395,30 @@ func (s *Server) fetchFeed(r *http.Request, source, view, category string, page,
 		result.State = sourceState{Status: "error", Message: source + ": 接口返回失败"}
 		return result
 	}
-	result.Items, result.Total, result.HasMore, result.NextCursor = normalizeFeed(source, view, envelope)
+	if source == "xixi" {
+		rows, ok := envelope["items"].([]interface{})
+		if !ok {
+			result.State = sourceState{Status: "error", Message: "西西直播: 响应格式无效"}
+			return result
+		}
+		items := normalizeXixiMatches(view, category, rows)
+		total := len(items)
+		start := (page - 1) * size
+		if start >= total {
+			items = []feedItem{}
+		} else {
+			end := start + size
+			if end > total {
+				end = total
+			}
+			items = items[start:end]
+		}
+		result.Items = items
+		result.Total = intPtr(total)
+		result.HasMore = start+len(items) < total
+	} else {
+		result.Items, result.Total, result.HasMore, result.NextCursor = normalizeFeed(source, view, envelope)
+	}
 	if scheduleMetadata != nil {
 		// Scores and logos enrich usable live cards; they must not hold the
 		// primary list behind a separate slow schedule request.
@@ -463,6 +493,8 @@ func (s *Server) fetchSource(ctx context.Context, source, requestPath string, qu
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
 	if source == "doubao" {
+		req.Header.Set("Referer", strings.TrimRight(base, "/")+"/")
+	} else if source == "xixi" {
 		req.Header.Set("Referer", strings.TrimRight(base, "/")+"/")
 	}
 	resp, lastErr := client.Do(req)
@@ -564,6 +596,8 @@ func (s *Server) sourceClient(source string) (string, *http.Client, error) {
 		return s.cfg.Upstream, s.client, nil
 	case "doubao":
 		return s.cfg.DoubaoUpstream, s.doubaoClient, nil
+	case "xixi":
+		return s.cfg.XixiUpstream, s.xixiClient, nil
 	default:
 		return "", nil, errors.New("unknown source")
 	}
@@ -594,6 +628,85 @@ func normalizeFeed(source, view string, envelope map[string]interface{}) ([]feed
 		hasMore = len(items) >= 12
 	}
 	return items, intPtr(total), hasMore, ""
+}
+
+func normalizeXixiMatches(view, category string, rows []interface{}) []feedItem {
+	items := make([]feedItem, 0, len(rows))
+	for _, raw := range rows {
+		match := asMap(raw)
+		if match == nil {
+			continue
+		}
+		sport := firstString(match, "sport")
+		if !xixiCategoryMatches(category, sport, asBool(match["isImportant"])) {
+			continue
+		}
+		status := normalizeXixiStatus(firstString(match, "status"))
+		replayID := firstString(match, "replayId")
+		if (view == "home" || view == "live") && status != "live" {
+			continue
+		}
+		if view == "replay" && replayID == "" {
+			continue
+		}
+		home, away := firstString(asMap(match["home"]), "name"), firstString(asMap(match["away"]), "name")
+		matchID := firstString(match, "id")
+		kind := "match"
+		if view == "home" || view == "live" {
+			kind = "live"
+		} else if view == "replay" {
+			kind = "replay"
+		}
+		title := strings.TrimSpace(firstString(match, "league") + " " + home + " VS " + away)
+		items = append(items, feedItem{
+			ID: matchID, Source: "xixi", SourceLabel: "西西直播", Kind: kind,
+			RoomID: matchID, MatchID: matchID, ReplayID: replayID, Title: title,
+			LeagueName: firstString(match, "league"), Sport: sport, HomeTeam: home, AwayTeam: away,
+			HomeTeamLogo: firstString(asMap(match["home"]), "logoPath"), AwayTeamLogo: firstString(asMap(match["away"]), "logoPath"),
+			HomeScore: value(match, "homeScore"), AwayScore: value(match, "awayScore"),
+			Status: status, StartTime: firstString(match, "startsAt"),
+		})
+	}
+	return items
+}
+
+func xixiWindowQuery(now time.Time) url.Values {
+	query := url.Values{}
+	query.Set("from", now.AddDate(0, 0, -2).Format("2006-01-02"))
+	query.Set("to", now.AddDate(0, 0, 2).Format("2006-01-02"))
+	return query
+}
+
+func xixiCategoryMatches(category, sport string, important bool) bool {
+	switch category {
+	case "hot":
+		return important
+	case "1":
+		return sport == "足球"
+	case "2":
+		return sport == "篮球"
+	case "3":
+		return sport == "网球"
+	case "19":
+		return sport == "台球" || sport == "乒乓球"
+	default:
+		return true
+	}
+}
+
+func normalizeXixiStatus(status string) string {
+	switch strings.ToLower(status) {
+	case "live", "in_progress", "playing":
+		return "live"
+	case "finished", "ended", "complete", "completed":
+		return "finished"
+	case "cancelled", "canceled":
+		return "cancelled"
+	case "postponed", "deferred":
+		return "deferred"
+	default:
+		return "upcoming"
+	}
 }
 
 func normalizeKafeiItems(view string, rows []interface{}) []feedItem {
@@ -773,7 +886,7 @@ func normalizeDoubaoReplays(data map[string]interface{}) []feedItem {
 
 func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v2/room/"), "/")
-	if len(parts) != 2 || (parts[0] != "kafei" && parts[0] != "doubao") {
+	if len(parts) != 2 || (parts[0] != "kafei" && parts[0] != "doubao" && parts[0] != "xixi") {
 		http.NotFound(w, r)
 		return
 	}
@@ -785,6 +898,8 @@ func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 	var requestPath string
 	if source == "kafei" {
 		requestPath = "/api/v1/room/" + url.PathEscape(id)
+	} else if source == "xixi" {
+		requestPath = "/api/v1/matches/" + url.PathEscape(id) + "/page"
 	} else {
 		if r.URL.Query().Get("kind") == "replay" {
 			requestPath = "/api/v1/playbacks/" + url.PathEscape(id)
@@ -806,7 +921,18 @@ func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	data := asMap(envelope["data"])
 	result := map[string]interface{}{"source": source, "stale": stale, "signals": []interface{}{}}
-	if source == "kafei" {
+	if source == "xixi" {
+		match := asMap(envelope["match"])
+		if match == nil {
+			http.Error(w, "invalid match response", http.StatusBadGateway)
+			return
+		}
+		status := normalizeXixiStatus(firstString(match, "status"))
+		result["status"] = status
+		result["title"] = strings.TrimSpace(firstString(match, "league") + " " + firstString(asMap(match["home"]), "name") + " VS " + firstString(asMap(match["away"]), "name"))
+		result["league"] = firstString(match, "league")
+		result["signals"] = normalizeXixiSignals(asSlice(envelope["signals"]), id, status)
+	} else if source == "kafei" {
 		result["status"] = normalizeKafeiRoomStatus(data)
 		result["signals"] = normalizeKafeiSignals(data)
 		result["title"] = firstString(data, "name", "title")
@@ -832,7 +958,7 @@ func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolvePlayback(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v2/play/"), "/")
-	if len(parts) != 3 || (parts[0] != "kafei" && parts[0] != "doubao") || (parts[1] != "live" && parts[1] != "replay") {
+	if len(parts) != 3 || (parts[0] != "kafei" && parts[0] != "doubao" && parts[0] != "xixi") || (parts[1] != "live" && parts[1] != "replay") {
 		http.NotFound(w, r)
 		return
 	}
@@ -859,6 +985,44 @@ func (s *Server) resolvePlayback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "code": 0, "data": map[string]interface{}{"url": firstString(asMap(signals[index]), "url"), "kind": "hls", "status": normalizeKafeiRoomStatus(room)}})
+		return
+	}
+	if source == "xixi" {
+		page, err := s.xixiMatchPage(ctx, id)
+		if err != nil {
+			writeUpstreamError(w, source, err)
+			return
+		}
+		match := asMap(page["match"])
+		signals := asSlice(page["signals"])
+		index := intQuery(r.URL.Query(), "signal", 1) - 1
+		if index < 0 || index >= len(signals) {
+			index = 0
+		}
+		if len(signals) == 0 {
+			http.Error(w, "no playback signal", http.StatusBadGateway)
+			return
+		}
+		signal := asMap(signals[index])
+		signalID := firstString(signal, "id")
+		if signalID == "" {
+			http.Error(w, "invalid playback signal", http.StatusBadGateway)
+			return
+		}
+		lineKind := kind
+		requestPath := "/api/v1/play/lines/" + lineKind + "/" + url.PathEscape(signalID)
+		body, _, err := s.fetchSource(ctx, source, requestPath, url.Values{}, false)
+		if err != nil {
+			writeUpstreamError(w, source, err)
+			return
+		}
+		var line map[string]interface{}
+		if err := json.Unmarshal(body, &line); err != nil {
+			http.Error(w, "invalid playback response", http.StatusBadGateway)
+			return
+		}
+		status := normalizeXixiStatus(firstString(match, "status"))
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "code": 0, "data": map[string]interface{}{"url": firstString(line, "url"), "kind": "hls", "status": status}})
 		return
 	}
 	requestPath := "/api/v1/public/signals/" + url.PathEscape(id) + "/play"
@@ -899,6 +1063,38 @@ func (s *Server) roomData(ctx context.Context, source, id string) (map[string]in
 		return nil, err
 	}
 	return asMap(envelope["data"]), nil
+}
+
+func (s *Server) xixiMatchPage(ctx context.Context, id string) (map[string]interface{}, error) {
+	body, _, err := s.fetchSource(ctx, "xixi", "/api/v1/matches/"+url.PathEscape(id)+"/page", url.Values{}, false)
+	if err != nil {
+		return nil, err
+	}
+	var page map[string]interface{}
+	if err := json.Unmarshal(body, &page); err != nil {
+		return nil, err
+	}
+	if asMap(page["match"]) == nil {
+		return nil, errors.New("invalid xixi match response")
+	}
+	return page, nil
+}
+
+func normalizeXixiSignals(values []interface{}, matchID, status string) []interface{} {
+	result := make([]interface{}, 0, len(values))
+	kind := "live"
+	if status == "finished" {
+		kind = "replay"
+	}
+	for index, raw := range values {
+		line := asMap(raw)
+		if line == nil || firstString(line, "id") == "" {
+			continue
+		}
+		resolve := "/api/v2/play/xixi/" + kind + "/" + url.PathEscape(matchID) + "?signal=" + strconv.Itoa(index+1)
+		result = append(result, map[string]interface{}{"name": firstString(line, "name", "title", "type"), "resolve": resolve})
+	}
+	return result
 }
 
 func normalizeKafeiSignals(data map[string]interface{}) []interface{} {
@@ -964,6 +1160,30 @@ func normalizeDoubaoReplaySignals(data map[string]interface{}) []interface{} {
 }
 
 func fixtureFeedItems(source, view, category string) []feedItem {
+	if source == "xixi" {
+		items := []feedItem{
+			{ID: "xixi-live-1", Source: "xixi", SourceLabel: "西西直播", Kind: "live", RoomID: "xixi-live-1", MatchID: "xixi-live-1", Title: "英超 阿森纳 VS 曼城", LeagueName: "英超", Sport: "足球", HomeTeam: "阿森纳", AwayTeam: "曼城", HomeScore: 1, AwayScore: 0, Status: "live", StartTime: "2026-11-29T10:30:00Z", SignalCount: 2},
+			{ID: "xixi-match-2", Source: "xixi", SourceLabel: "西西直播", Kind: "match", RoomID: "xixi-match-2", MatchID: "xixi-match-2", Title: "NBA 湖人 VS 勇士", LeagueName: "NBA", Sport: "篮球", HomeTeam: "湖人", AwayTeam: "勇士", Status: "upcoming", StartTime: "2026-11-29T19:30:00Z"},
+			{ID: "xixi-replay-3", Source: "xixi", SourceLabel: "西西直播", Kind: "replay", RoomID: "xixi-replay-3", MatchID: "xixi-replay-3", ReplayID: "xixi-replay-3", Title: "西甲 巴萨 VS 皇马", LeagueName: "西甲", Sport: "足球", HomeTeam: "巴萨", AwayTeam: "皇马", HomeScore: 2, AwayScore: 1, Status: "finished", StartTime: "2026-11-28T20:00:00Z", RecordingCount: 1},
+		}
+		filtered := make([]feedItem, 0, len(items))
+		for _, item := range items {
+			if !xixiCategoryMatches(category, item.Sport, category == "hot" && item.ID == "xixi-live-1") {
+				continue
+			}
+			if view == "home" || view == "live" {
+				if item.Status != "live" {
+					continue
+				}
+			} else if view == "replay" {
+				if item.ReplayID == "" {
+					continue
+				}
+			}
+			filtered = append(filtered, item)
+		}
+		return filtered
+	}
 	if source == "kafei" {
 		rows := fixtureLive(category)
 		return normalizeKafeiItems(view, mapsToInterfaces(rows))
@@ -979,6 +1199,15 @@ func fixtureFeedItems(source, view, category string) []feedItem {
 }
 
 func fixtureRoom(source, id, kind string) map[string]interface{} {
+	if source == "xixi" {
+		playKind := "live"
+		status := "live"
+		if kind == "replay" {
+			playKind = "replay"
+			status = "finished"
+		}
+		return map[string]interface{}{"success": true, "code": 0, "data": map[string]interface{}{"source": source, "status": status, "title": "西甲 巴萨 VS 皇马", "league": "西甲", "signals": []interface{}{map[string]interface{}{"name": "高清直播1", "resolve": "/api/v2/play/xixi/" + playKind + "/" + url.PathEscape(id) + "?signal=1"}, map[string]interface{}{"name": "原声直播1", "resolve": "/api/v2/play/xixi/" + playKind + "/" + url.PathEscape(id) + "?signal=2"}}}}
+	}
 	if source == "doubao" && kind == "replay" {
 		return map[string]interface{}{"success": true, "code": 0, "data": map[string]interface{}{"source": source, "status": "finished", "signals": []interface{}{map[string]interface{}{"name": "中文高清回放", "resolve": "/api/v2/play/doubao/replay/87-1"}}}}
 	}

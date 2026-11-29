@@ -2,7 +2,7 @@
   'use strict';
   if (!NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
   var categories = [{ id: 'all', label: '全部' }, { id: 'hot', label: '热门' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '3', label: '网球' }, { id: '19', label: '台球' }];
-  var sources = [{ id: 'all', label: '全部来源' }, { id: 'doubao', label: '豆包直播' }, { id: 'kafei', label: '咖啡直播' }];
+  var sources = [{ id: 'all', label: '全部来源' }, { id: 'doubao', label: '豆包直播' }, { id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }];
   var pages = { home: ['首页', '首页'], live: ['全部直播', '全部直播'], schedule: ['赛程', '赛程'], replay: ['录像回放', '录像回放'], support: ['打赏', '打赏'], settings: ['设置', '设置'] };
   var PAGE_SIZE = 12;
   var state = { page: 'home', category: 'all', source: 'doubao', request: 0, cards: [], room: null, focused: null, hls: null, feeds: {}, loadingMore: false, supportModal: false, supportPrevious: null, appVersion: '', appVersionCode: 0, update: null };
@@ -158,7 +158,8 @@
   function rows(response) { var data = response && response.data; return Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : data && Array.isArray(data.rows) ? data.rows : []; }
   function totalCount(response) { var value = response && response.total; if (value == null && response && response.data && !Array.isArray(response.data)) value = response.data.total; if (value == null) return null; value = Number(value); return isFinite(value) && value >= 0 ? value : null; }
   function get(path, params, callback, timeout) { var query = []; Object.keys(params).forEach(function (key) { query.push(encodeURIComponent(key) + '=' + encodeURIComponent(params[key])); }); return api(path + (query.length ? '?' + query.join('&') : ''), callback, timeout); }
-  function imageURL(value, source) { if (!value) return ''; if (/^https?:\/\//i.test(value)) return value; var base = source === 'doubao' ? 'https://www.doubaozhibo.com' : 'https://kafeizhibo.cc'; return base + (value.charAt(0) === '/' ? value : '/' + value); }
+  function sourceLabel(source) { return source === 'doubao' ? '豆包直播' : source === 'xixi' ? '西西直播' : '咖啡直播'; }
+  function imageURL(value, source) { if (!value) return ''; if (/^https?:\/\//i.test(value)) return value; var base = source === 'doubao' ? 'https://www.doubaozhibo.com' : source === 'xixi' ? 'https://www.xixizb.com' : 'https://kafeizhibo.cc'; return base + (value.charAt(0) === '/' ? value : '/' + value); }
   function text(item, key, fallback) { return item && item[key] != null ? item[key] : fallback || ''; }
   function homeTeam(item) { return text(item, 'home_team', item.homeTeam && item.homeTeam.name || '主队'); }
   function awayTeam(item) { return text(item, 'away_team', item.awayTeam && item.awayTeam.name || '客队'); }
@@ -224,12 +225,12 @@
   }
   function setSourceHealth(states) {
     var failed = []; var stale = [];
-    Object.keys(states || {}).forEach(function (name) { var stateInfo = states[name] || {}; if (stateInfo.status === 'error') failed.push(name === 'doubao' ? '豆包直播' : '咖啡直播'); if (stateInfo.status === 'stale') stale.push(name === 'doubao' ? '豆包直播' : '咖啡直播'); });
+    Object.keys(states || {}).forEach(function (name) { var stateInfo = states[name] || {}; if (stateInfo.status === 'error') failed.push(sourceLabel(name)); if (stateInfo.status === 'stale') stale.push(sourceLabel(name)); });
     var holder = categorySlot.querySelector('[data-source-health]');
     if (!holder) { holder = document.createElement('div'); holder.setAttribute('data-source-health', '1'); holder.className = 'source-health'; categorySlot.appendChild(holder); }
     holder.classList.toggle('is-multi', state.source === 'all');
-    if (state.source === 'all') holder.textContent = ['doubao', 'kafei'].map(function (name) {
-      var info = states[name] || {}; var label = name === 'doubao' ? '豆包直播' : '咖啡直播';
+    if (state.source === 'all') holder.textContent = ['doubao', 'kafei', 'xixi'].map(function (name) {
+      var info = states[name] || {}; var label = sourceLabel(name);
       return label + (info.status === 'loading' ? (info.page > 0 ? '加载更多…' : '加载中…') : info.status === 'error' ? '暂不可用' : info.status === 'stale' ? '显示最近数据' : '已加载');
     }).join(' · ');
     else if (failed.length) holder.textContent = failed.join('、') + '暂时不可用';
@@ -355,7 +356,7 @@
     var awayScore = item.away_score == null || status === 'upcoming' ? '' : item.away_score;
     var teams = '<div class="teams">' + teamRow(homeTeam(item), teamLogo(item, 'home', source), homeScore) + teamRow(awayTeam(item), teamLogo(item, 'away', source), awayScore) + '</div>';
     var timeLine = time ? '<div class="card-caption"><strong>' + escapeHTML(time) + '</strong></div>' : '';
-    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-kind="' + kind + '" data-title="' + escapeHTML(title) + '" data-team-home="' + escapeHTML(homeTeam(item)) + '" data-team-away="' + escapeHTML(awayTeam(item)) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="card-art" data-sport="' + escapeHTML(sport) + '"' + artStyle + '><span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + '">' + badge + '</span><span class="card-source source-' + escapeHTML(source) + '">' + escapeHTML(item.source_label || (source === 'doubao' ? '豆包直播' : '咖啡直播')) + '</span><div class="art-meta"><span>' + escapeHTML(item.league_name || '') + '</span><span class="heat">' + escapeHTML(heat) + '</span></div></div><div class="card-info">' + teams + timeLine + '</div></button>';
+    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-kind="' + kind + '" data-title="' + escapeHTML(title) + '" data-team-home="' + escapeHTML(homeTeam(item)) + '" data-team-away="' + escapeHTML(awayTeam(item)) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="card-art" data-sport="' + escapeHTML(sport) + '"' + artStyle + '><span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + '">' + badge + '</span><span class="card-source source-' + escapeHTML(source) + '">' + escapeHTML(item.source_label || sourceLabel(source)) + '</span><div class="art-meta"><span>' + escapeHTML(item.league_name || '') + '</span><span class="heat">' + escapeHTML(heat) + '</span></div></div><div class="card-info">' + teams + timeLine + '</div></button>';
   }
   function section(title, items, kind) { if (!items || !items.length) return title ? '<section class="feed-section" data-section-kind="' + kind + '"><div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">暂无内容</span></div><div class="card-grid" data-grid-kind="' + kind + '"></div></section>' : '<div class="state-panel"><div>暂无内容</div></div>'; var head = title ? '<div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">' + items.length + ' 场</span></div>' : ''; return '<section class="feed-section" data-section-kind="' + kind + '">' + head + '<div class="card-grid" data-grid-kind="' + kind + '">' + items.map(function (item) { return matchCard(item, kind); }).join('') + '</div></section>'; }
   function loadPage(restore) {
@@ -415,7 +416,7 @@
     var heading = page === 'home' ? '<div class="section-head"><h2 class="section-title">正在直播</h2><span class="section-note" data-multi-count></span></div>' : '';
     content.innerHTML = '<div class="state-panel multi-state" data-multi-state><div class="state-spinner" role="progressbar" aria-label="正在加载"></div><div class="state-title">正在加载</div><div>正在获取赛事信息…</div></div><section class="feed-section multi-feed" hidden>' + heading + '<div class="card-grid" data-grid-kind="' + kind + '"></div></section><div id="pagination-loader" class="pagination-loader multi-pagination"></div>';
     feed.pager = window.TVFeedPager.create({
-      sources: ['doubao', 'kafei'],
+      sources: ['doubao', 'kafei', 'xixi'],
       request: function (source, pageNumber, cursor, done) { return cardsFor(page, category, pageNumber, done, cursor, source); },
       onChange: function (event) {
         if (request !== state.request || state.feeds[feedKey] !== feed) return;
@@ -442,8 +443,8 @@
   function updateAllPagination(feed, summary) {
     var footer = document.getElementById('pagination-loader'); if (!footer) return;
     var focused = footer.contains(document.activeElement) && document.activeElement.getAttribute('data-focus');
-    footer.innerHTML = ['doubao', 'kafei'].map(function (source) {
-      var info = summary.states[source]; var label = source === 'doubao' ? '豆包直播' : '咖啡直播';
+    footer.innerHTML = ['doubao', 'kafei', 'xixi'].map(function (source) {
+      var info = summary.states[source]; var label = sourceLabel(source);
       if (info.status === 'error' || info.retrying) return '<button class="source-retry focusable" data-multi-retry="' + source + '" data-focus="source-retry-' + source + '" aria-disabled="' + (!!info.retrying) + '">' + (info.retrying ? '正在重试' : '重试') + label + '</button>';
       if (info.loading) return '<span class="source-loading"><span class="state-spinner" aria-hidden="true"></span><span>' + label + (info.page > 0 ? '加载更多…' : '加载中…') + '</span></span>';
       return '';
@@ -767,7 +768,8 @@
     if (roomStatusTimer) window.clearInterval(roomStatusTimer);
     roomStatusTimer = window.setInterval(function () {
       if (state.room !== roomState || roomState.ended || document.hidden) return;
-      get('/api/v2/room/' + encodeURIComponent(roomState.source) + '/' + encodeURIComponent(roomState.roomId), { kind: roomState.kind }, function (err, response) {
+      var statusPath = roomState.source === 'xixi' ? '/api/v2/room/xixi/' + encodeURIComponent(roomState.roomId) : '/api/v2/room/' + encodeURIComponent(roomState.source) + '/' + encodeURIComponent(roomState.roomId);
+      get(statusPath, { kind: roomState.kind }, function (err, response) {
         if (err || state.room !== roomState) return;
         if (isRoomFinished(response && response.data)) showPlaybackEnded('直播已结束');
       });
@@ -889,7 +891,7 @@
     state.focused = typeof saved.focused === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(saved.focused) ? saved.focused : 'nav-' + state.page;
     loadPage(state.focused);
     var room = saved.room;
-    if (room && (room.source === 'doubao' || room.source === 'kafei') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
+    if (room && (room.source === 'doubao' || room.source === 'kafei' || room.source === 'xixi') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
       var card = document.createElement('button');
       card.setAttribute('data-source', room.source); card.setAttribute('data-room', room.roomId); card.setAttribute('data-match', String(room.matchId || ''));
       card.setAttribute('data-kind', room.kind); card.setAttribute('data-title', String(room.title || '').slice(0, 256)); card.setAttribute('data-focus', state.focused);

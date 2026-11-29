@@ -99,6 +99,7 @@ h1 { margin:0; font-size:1.7em; line-height:1.1; font-weight:700; letter-spacing
 .card-source { position:absolute; z-index:1; top:.6em; right:.6em; padding:.15em .5em; border-radius:.35em; color:#fff; font-size:.68em; font-weight:600; background:rgba(20,24,26,.72); }
 .card-source.source-doubao { color:#ffe1a5; }
 .card-source.source-kafei { color:#ffd0b0; }
+.card-source.source-xixi { color:#b9d8ff; }
 .art-meta { position:absolute; z-index:1; left:.8em; right:.8em; bottom:.55em; display:flex; justify-content:space-between; font-size:.88em; font-weight:600; text-shadow:0 1px 3px #000; }
 .heat { color:#f1f3f2; }
 .card-info { padding:.75em .9em .85em; }
