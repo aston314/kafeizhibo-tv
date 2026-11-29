@@ -244,7 +244,7 @@ func TestUnifiedFixtureFeedContainsBothSources(t *testing.T) {
 	for _, item := range payload.Data.Items {
 		seen[item.Source] = true
 	}
-	if !seen["kafei"] || !seen["doubao"] {
+	if !seen["kafei"] || !seen["doubao"] || !seen["xixi"] {
 		t.Fatalf("sources=%v body=%s", seen, res.Body.String())
 	}
 }
@@ -259,12 +259,17 @@ func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"id":9,"title":"CBA 甲 vs 乙","anchor":"高清直播1","matchId":9,"league":"CBA","status":1,"url":"/play/9-1-1"}],"total":1,"page":1,"pageSize":12}}`))
 			return
 		}
+		if r.URL.Path == "/api/v1/matches/window" {
+			_, _ = w.Write([]byte(`{"items":[]}`))
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer upstream.Close()
 	cfg := product.Load()
 	cfg.Upstream = upstream.URL
 	cfg.DoubaoUpstream = upstream.URL
+	cfg.XixiUpstream = upstream.URL
 	s := New(cfg, "test", "multi-isolation", false)
 	res := httptest.NewRecorder()
 	s.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v2/feed?view=live&source=all&category=all&page=1&size=12", nil))
@@ -287,7 +292,7 @@ func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
 	if len(payload.Data.Items) != 1 || payload.Data.Items[0].Source != "doubao" {
 		t.Fatalf("items=%v body=%s", payload.Data.Items, res.Body.String())
 	}
-	if payload.Sources["kafei"].Status != "error" || payload.Sources["doubao"].Status != "ok" {
+	if payload.Sources["kafei"].Status != "error" || payload.Sources["doubao"].Status != "ok" || payload.Sources["xixi"].Status != "ok" {
 		t.Fatalf("sources=%v", payload.Sources)
 	}
 }
@@ -301,6 +306,8 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"id":9,"title":"CBA 甲 vs 乙","matchId":9,"status":1,"url":"/play/9-1-1"}],"total":1}}`))
 		case "/api/v1/home/schedules":
 			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[]}}`))
+		case "/api/v1/matches/window":
+			_, _ = w.Write([]byte(`{"items":[]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -310,6 +317,7 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 	cfg := product.Load()
 	cfg.Upstream = upstream.URL
 	cfg.DoubaoUpstream = upstream.URL
+	cfg.XixiUpstream = upstream.URL
 	s := New(cfg, "test", "feed-timeout", false)
 	s.feedTimeout = 80 * time.Millisecond
 	started := time.Now()
@@ -333,7 +341,7 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 	if len(payload.Data.Items) != 1 || payload.Data.Items[0].Source != "doubao" {
 		t.Fatalf("items=%+v body=%s", payload.Data.Items, res.Body.String())
 	}
-	if payload.Sources["kafei"].Status != "error" || payload.Sources["doubao"].Status != "ok" {
+	if payload.Sources["kafei"].Status != "error" || payload.Sources["doubao"].Status != "ok" || payload.Sources["xixi"].Status != "ok" {
 		t.Fatalf("sources=%+v", payload.Sources)
 	}
 }
