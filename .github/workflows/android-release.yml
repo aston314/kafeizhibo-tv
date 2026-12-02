@@ -184,7 +184,7 @@ jobs:
             size: Number(process.env.APK_SIZE),
             sha256: process.env.APK_SHA256,
             download_url: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${process.env.RELEASE_TAG}/${process.env.APK_NAME}`,
-            release_notes: `球赛直播 ${process.env.VERSION_NAME}`
+            release_notes: fs.readFileSync(`docs/releases/${process.env.RELEASE_TAG}.md`, 'utf8').trim()
           };
           fs.writeFileSync('release-assets/update.json', JSON.stringify(data, null, 2) + '\n');
           NODE
@@ -195,7 +195,7 @@ jobs:
         with:
           tag_name: ${{ steps.release-tag.outputs.tag_name }}
           name: 球赛直播 ${{ steps.package.outputs.version_name }}
-          generate_release_notes: true
+          body_path: docs/releases/${{ steps.release-tag.outputs.tag_name }}.md
           files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
