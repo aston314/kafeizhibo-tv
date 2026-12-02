@@ -244,7 +244,7 @@ func TestUnifiedFixtureFeedContainsBothSources(t *testing.T) {
 	for _, item := range payload.Data.Items {
 		seen[item.Source] = true
 	}
-	if !seen["kafei"] || !seen["doubao"] || !seen["xixi"] {
+	if !seen["kafei"] || !seen["doubao"] || !seen["xixi"] || !seen["raket"] {
 		t.Fatalf("sources=%v body=%s", seen, res.Body.String())
 	}
 }
@@ -259,6 +259,10 @@ func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"id":9,"title":"CBA 甲 vs 乙","anchor":"高清直播1","matchId":9,"league":"CBA","status":1,"url":"/play/9-1-1"}],"total":1,"page":1,"pageSize":12}}`))
 			return
 		}
+		if r.URL.Path == "/api/sports-stream" {
+			_, _ = w.Write([]byte(`{"matches":[]}`))
+			return
+		}
 		if r.URL.Path == "/api/v1/matches/window" {
 			_, _ = w.Write([]byte(`{"items":[]}`))
 			return
@@ -270,6 +274,7 @@ func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
 	cfg.Upstream = upstream.URL
 	cfg.DoubaoUpstream = upstream.URL
 	cfg.XixiUpstream = upstream.URL
+	cfg.RaketUpstream = upstream.URL
 	s := New(cfg, "test", "multi-isolation", false)
 	res := httptest.NewRecorder()
 	s.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v2/feed?view=live&source=all&category=all&page=1&size=12", nil))
@@ -306,6 +311,8 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"id":9,"title":"CBA 甲 vs 乙","matchId":9,"status":1,"url":"/play/9-1-1"}],"total":1}}`))
 		case "/api/v1/home/schedules":
 			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[]}}`))
+		case "/api/sports-stream":
+			_, _ = w.Write([]byte(`{"matches":[]}`))
 		case "/api/v1/matches/window":
 			_, _ = w.Write([]byte(`{"items":[]}`))
 		default:
@@ -318,6 +325,7 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 	cfg.Upstream = upstream.URL
 	cfg.DoubaoUpstream = upstream.URL
 	cfg.XixiUpstream = upstream.URL
+	cfg.RaketUpstream = upstream.URL
 	s := New(cfg, "test", "feed-timeout", false)
 	s.feedTimeout = 80 * time.Millisecond
 	started := time.Now()

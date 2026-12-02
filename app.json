@@ -11,6 +11,7 @@
   "upstream": "https://kafeizhibo.cc",
   "doubaoUpstream": "https://www.doubaozhibo.com",
   "xixiUpstream": "https://www.xixizb.com",
+  "raketUpstream": "https://rakettv.win",
   "playerAdapter": "media3-android-hls",
   "media3Version": "1.11.1",
   "browserPlayer": "html5-hls",

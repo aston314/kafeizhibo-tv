@@ -2,7 +2,11 @@
   'use strict';
   if (!NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
   var categories = [{ id: 'all', label: '全部' }, { id: 'hot', label: '热门' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '3', label: '网球' }, { id: '19', label: '台球' }];
-  var sources = [{ id: 'all', label: '全部来源' }, { id: 'doubao', label: '豆包直播' }, { id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }];
+  var sources = [{ id: 'all', label: '全部来源' }, { id: 'doubao', label: '豆包直播' }, { id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }, { id: 'raket', label: 'Raket TV' }];
+  var feedSources = ['doubao', 'kafei', 'xixi', 'raket'];
+  var raketCategories = [{ id: 'all', label: '全部' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '6', label: '板球' }, { id: 'so-motogp', label: '摩托车赛' }, { id: 'so-f1', label: 'F1赛车' }];
+  var raketCategoriesReady = false;
+  var raketCategoriesRequest = null;
   var pages = { home: ['首页', '首页'], live: ['全部直播', '全部直播'], schedule: ['赛程', '赛程'], replay: ['录像回放', '录像回放'], standings: ['积分榜', '积分榜'], support: ['打赏', '打赏'], settings: ['设置', '设置'] };
   var PAGE_SIZE = 12;
   var state = { page: 'home', category: 'all', source: 'doubao', request: 0, cards: [], room: null, focused: null, hls: null, feeds: {}, loadingMore: false, supportModal: false, supportPrevious: null, appVersion: '', appVersionCode: 0, update: null };
@@ -163,11 +167,11 @@
   function rows(response) { var data = response && response.data; return Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : data && Array.isArray(data.rows) ? data.rows : []; }
   function totalCount(response) { var value = response && response.total; if (value == null && response && response.data && !Array.isArray(response.data)) value = response.data.total; if (value == null) return null; value = Number(value); return isFinite(value) && value >= 0 ? value : null; }
   function get(path, params, callback, timeout) { var query = []; Object.keys(params).forEach(function (key) { query.push(encodeURIComponent(key) + '=' + encodeURIComponent(params[key])); }); return api(path + (query.length ? '?' + query.join('&') : ''), callback, timeout); }
-  function sourceLabel(source) { return source === 'doubao' ? '豆包直播' : source === 'xixi' ? '西西直播' : '咖啡直播'; }
-  function imageURL(value, source) { if (!value) return ''; if (/^https?:\/\//i.test(value)) return value; var base = source === 'doubao' ? 'https://www.doubaozhibo.com' : source === 'xixi' ? 'https://www.xixizb.com' : 'https://kafeizhibo.cc'; return base + (value.charAt(0) === '/' ? value : '/' + value); }
+  function sourceLabel(source) { return source === 'doubao' ? '豆包直播' : source === 'xixi' ? '西西直播' : source === 'raket' ? 'Raket TV' : '咖啡直播'; }
+  function imageURL(value, source) { if (!value) return ''; if (/^https?:\/\//i.test(value)) return value; var base = source === 'doubao' ? 'https://www.doubaozhibo.com' : source === 'xixi' ? 'https://www.xixizb.com' : source === 'raket' ? 'https://rakettv.win' : 'https://kafeizhibo.cc'; return base + (value.charAt(0) === '/' ? value : '/' + value); }
   function text(item, key, fallback) { return item && item[key] != null ? item[key] : fallback || ''; }
   function homeTeam(item) { return text(item, 'home_team', item.homeTeam && item.homeTeam.name || '主队'); }
-  function awayTeam(item) { return text(item, 'away_team', item.awayTeam && item.awayTeam.name || '客队'); }
+  function awayTeam(item) { return item.event ? '' : text(item, 'away_team', item.awayTeam && item.awayTeam.name || '客队'); }
   function teamLogo(item, side, source) {
     var details = item.match_info || item.matchInfo || item.match || item.schedule || {};
     var value = item[side + '_team_logo'] || item[side + 'TeamLogo'] || item[side + 'Logo'] || details[side + '_team_logo'] || details[side + 'Logo'];
@@ -194,6 +198,7 @@
   function normalizeMatchTitle(value) { return String(value == null ? '' : value).replace(/\s+vs\s+/gi, ' VS '); }
   function cardsFor(page, category, pageNumber, done, cursor, source) {
     var params = { view: page, source: source || state.source, category: category, page: pageNumber, size: PAGE_SIZE, cursor: cursor || '' };
+    if (params.source === 'raket') params.date = state.feedDate;
     return window.TVFeedRequest.start({ request: function (complete, timeout) { return get('/api/v2/feed', params, complete, timeout); }, done: function (err, result) {
       if (err) return done(err);
       var data = result && result.data || {};
@@ -218,15 +223,39 @@
     }
     return true;
   }
-  function renderCategories() { return '<div class="filter-groups"><div class="category-row source-row" role="group" aria-label="直播来源">' + sources.map(function (source) { return '<button class="category-chip filter-chip source-chip focusable ' + (state.source === source.id ? 'is-selected' : '') + '" data-filter="source" data-source="' + source.id + '" data-focus="source-' + source.id + '">' + source.label + '</button>'; }).join('') + '</div><div class="category-row" role="group" aria-label="赛事分类">' + categories.map(function (c) { return '<button class="category-chip filter-chip category-chip focusable ' + (state.category === c.id ? 'is-selected' : '') + '" data-filter="category" data-category="' + c.id + '" data-focus="cat-' + c.id + '">' + c.label + '</button>'; }).join('') + '</div></div>'; }
-  function bindFilters() {
-    categorySlot.querySelectorAll('.filter-chip').forEach(function (chip) {
+  function currentCategories() { return state.source === 'raket' ? raketCategories : categories; }
+  function categoryButtons() { return currentCategories().map(function (c) { return '<button class="category-chip filter-chip focusable ' + (state.category === c.id ? 'is-selected' : '') + '" data-filter="category" data-category="' + escapeHTML(c.id) + '" data-focus="cat-' + escapeHTML(c.id) + '">' + escapeHTML(c.label) + '</button>'; }).join(''); }
+  function renderCategories() { return '<div class="filter-groups"><div class="category-row source-row" role="group" aria-label="直播来源">' + sources.map(function (source) { return '<button class="category-chip filter-chip source-chip focusable ' + (state.source === source.id ? 'is-selected' : '') + '" data-filter="source" data-source="' + source.id + '" data-focus="source-' + source.id + '">' + source.label + '</button>'; }).join('') + '</div><div class="category-row sports-category-row' + (state.source === 'raket' ? ' is-scrollable' : '') + '" role="group" aria-label="赛事分类">' + categoryButtons() + '</div></div>'; }
+  function loadRaketCategories() {
+    if (state.source !== 'raket' || raketCategoriesReady || raketCategoriesRequest) return;
+    raketCategoriesRequest = get('/api/v2/categories', { source: 'raket' }, function (err, response) {
+      raketCategoriesRequest = null;
+      var data = response && response.data; if (err || !data || !Array.isArray(data.categories)) return;
+      var next = data.categories.filter(function (c) { return c && /^[a-z0-9-]{1,40}$/.test(c.id) && typeof c.label === 'string'; });
+      if (!next.length) return;
+      raketCategories = next; raketCategoriesReady = !data.partial;
+      if (state.source !== 'raket') return;
+      var row = categorySlot.querySelector('.sports-category-row'); if (!row) return;
+      var focused = row.contains(document.activeElement) && document.activeElement.getAttribute('data-focus');
+      row.innerHTML = categoryButtons(); bindFilterButtons(row);
+      if (focused) focusById(focused);
+    });
+  }
+  function bindFilterButtons(root) {
+    root.querySelectorAll('.filter-chip').forEach(function (chip) {
       chip.addEventListener('click', function () {
-        if (chip.getAttribute('data-filter') === 'source') state.source = chip.getAttribute('data-source');
-        else state.category = chip.getAttribute('data-category');
+        if (chip.getAttribute('data-filter') === 'source') {
+          state.source = chip.getAttribute('data-source');
+          if (!currentCategories().some(function (c) { return c.id === state.category; })) state.category = 'all';
+        } else state.category = chip.getAttribute('data-category');
         state.focused = chip.getAttribute('data-focus'); loadPage(state.focused);
       });
     });
+  }
+  function bindFilters() {
+    bindFilterButtons(categorySlot);
+    var row = categorySlot.querySelector('.sports-category-row.is-scrollable');
+    if (row) row.addEventListener('wheel', function (event) { if (row.scrollWidth <= row.clientWidth) return; event.preventDefault(); row.scrollLeft += event.deltaX || event.deltaY; });
   }
   function setSourceHealth(states) {
     var failed = []; var stale = [];
@@ -234,7 +263,7 @@
     var holder = categorySlot.querySelector('[data-source-health]');
     if (!holder) { holder = document.createElement('div'); holder.setAttribute('data-source-health', '1'); holder.className = 'source-health'; categorySlot.appendChild(holder); }
     holder.classList.toggle('is-multi', state.source === 'all');
-    if (state.source === 'all') holder.textContent = ['doubao', 'kafei', 'xixi'].map(function (name) {
+    if (state.source === 'all') holder.textContent = feedSources.map(function (name) {
       var info = states[name] || {}; var label = sourceLabel(name);
       return label + (info.status === 'loading' ? (info.page > 0 ? '加载更多…' : '加载中…') : info.status === 'error' ? '暂不可用' : info.status === 'stale' ? '显示最近数据' : '已加载');
     }).join(' · ');
@@ -423,11 +452,14 @@
     var homeScore = item.home_score == null || status === 'upcoming' ? '' : item.home_score;
     var awayScore = item.away_score == null || status === 'upcoming' ? '' : item.away_score;
     var teams = '<div class="teams">' + teamRow(homeTeam(item), teamLogo(item, 'home', source), homeScore) + teamRow(awayTeam(item), teamLogo(item, 'away', source), awayScore) + '</div>';
+    if (item.event) teams = '<div class="teams event-teams"><div class="event-title">' + escapeHTML(item.title || homeTeam(item)) + '</div></div>';
     var timeLine = time ? '<div class="card-caption"><strong>' + escapeHTML(time) + '</strong></div>' : '';
-    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-kind="' + kind + '" data-title="' + escapeHTML(title) + '" data-team-home="' + escapeHTML(homeTeam(item)) + '" data-team-away="' + escapeHTML(awayTeam(item)) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="card-art" data-sport="' + escapeHTML(sport) + '"' + artStyle + '><span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + '">' + badge + '</span><span class="card-source source-' + escapeHTML(source) + '">' + escapeHTML(item.source_label || sourceLabel(source)) + '</span><div class="art-meta"><span>' + escapeHTML(item.league_name || '') + '</span><span class="heat">' + escapeHTML(heat) + '</span></div></div><div class="card-info">' + teams + timeLine + '</div></button>';
+    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-api-sport="' + escapeHTML(item.sport_type || '') + '" data-api-date="' + escapeHTML(item.match_date || '') + '" data-kind="' + kind + '" data-title="' + escapeHTML(title) + '" data-team-home="' + escapeHTML(homeTeam(item)) + '" data-team-away="' + escapeHTML(awayTeam(item)) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="card-art" data-sport="' + escapeHTML(sport) + '"' + artStyle + '><span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + '">' + badge + '</span><span class="card-source source-' + escapeHTML(source) + '">' + escapeHTML(item.source_label || sourceLabel(source)) + '</span><div class="art-meta"><span>' + escapeHTML(item.league_name || '') + '</span><span class="heat">' + escapeHTML(heat) + '</span></div></div><div class="card-info">' + teams + timeLine + '</div></button>';
   }
   function section(title, items, kind) { if (!items || !items.length) return title ? '<section class="feed-section" data-section-kind="' + kind + '"><div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">暂无内容</span></div><div class="card-grid" data-grid-kind="' + kind + '"></div></section>' : '<div class="state-panel"><div>暂无内容</div></div>'; var head = title ? '<div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">' + items.length + ' 场</span></div>' : ''; return '<section class="feed-section" data-section-kind="' + kind + '">' + head + '<div class="card-grid" data-grid-kind="' + kind + '">' + items.map(function (item) { return matchCard(item, kind); }).join('') + '</div></section>'; }
   function loadPage(restore) {
+    if (!currentCategories().some(function (c) { return c.id === state.category; })) state.category = 'all';
+    var today = new Date(); state.feedDate = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12).getTime();
     var request = ++state.request; var previousFocus = restore || state.focused; var feedKey = state.page + ':' + state.category + ':' + state.source;
     standingsRequest++;
     if (activeAllPager) { activeAllPager.abort(); activeAllPager = null; }
@@ -439,6 +471,7 @@
     pageTitle.textContent = pages[state.page][1];
     categorySlot.innerHTML = renderCategories();
     bindFilters();
+    if (state.page !== 'standings' && state.page !== 'settings' && state.page !== 'support') loadRaketCategories();
     navButtons.forEach(function (button) { button.classList.toggle('is-active', button.getAttribute('data-page') === state.page); });
     if (state.page === 'support') {
       renderSupportPage(previousFocus);
@@ -490,7 +523,7 @@
     var heading = page === 'home' ? '<div class="section-head"><h2 class="section-title">正在直播</h2><span class="section-note" data-multi-count></span></div>' : '';
     content.innerHTML = '<div class="state-panel multi-state" data-multi-state><div class="state-spinner" role="progressbar" aria-label="正在加载"></div><div class="state-title">正在加载</div><div>正在获取赛事信息…</div></div><section class="feed-section multi-feed" hidden>' + heading + '<div class="card-grid" data-grid-kind="' + kind + '"></div></section><div id="pagination-loader" class="pagination-loader multi-pagination"></div>';
     feed.pager = window.TVFeedPager.create({
-      sources: ['doubao', 'kafei', 'xixi'],
+      sources: feedSources,
       request: function (source, pageNumber, cursor, done) { return cardsFor(page, category, pageNumber, done, cursor, source); },
       onChange: function (event) {
         if (request !== state.request || state.feeds[feedKey] !== feed) return;
@@ -517,7 +550,7 @@
   function updateAllPagination(feed, summary) {
     var footer = document.getElementById('pagination-loader'); if (!footer) return;
     var focused = footer.contains(document.activeElement) && document.activeElement.getAttribute('data-focus');
-    footer.innerHTML = ['doubao', 'kafei', 'xixi'].map(function (source) {
+    footer.innerHTML = feedSources.map(function (source) {
       var info = summary.states[source]; var label = sourceLabel(source);
       if (info.status === 'error' || info.retrying) return '<button class="source-retry focusable" data-multi-retry="' + source + '" data-focus="source-retry-' + source + '" aria-disabled="' + (!!info.retrying) + '">' + (info.retrying ? '正在重试' : '重试') + label + '</button>';
       if (info.loading) return '<span class="source-loading"><span class="state-spinner" aria-hidden="true"></span><span>' + label + (info.page > 0 ? '加载更多…' : '加载中…') + '</span></span>';
@@ -752,7 +785,7 @@
   function openRoom(card) {
     var room = card.getAttribute('data-room'); var match = card.getAttribute('data-match'); var source = card.getAttribute('data-source') || 'kafei'; var title = card.getAttribute('data-title'); var kind = card.getAttribute('data-kind');
     var roomLabel = kind === 'replay' ? '回放' : '直播';
-    state.focused = card.getAttribute('data-focus'); state.room = { title: title, previous: state.focused, card: card, roomId: room || match, matchId: match, source: source, kind: kind, signals: [], signalIndex: 0, lastError: '', playing: false, native: false, ended: false };
+    state.focused = card.getAttribute('data-focus'); state.room = { title: title, previous: state.focused, card: card, roomId: room || match, matchId: match, apiSport: card.getAttribute('data-api-sport') || '', apiDate: card.getAttribute('data-api-date') || '', source: source, kind: kind, signals: [], signalIndex: 0, lastError: '', playing: false, native: false, ended: false };
     layer.hidden = false;
     layer.classList.remove('is-controls-hidden', 'is-fullscreen', 'is-ended', 'is-buffering', 'is-playback-error');
     layer.classList.add('is-loading');
@@ -767,7 +800,7 @@
   function requestRoomDetails(roomState) {
     layer.classList.remove('is-playback-error');
     setVideoPlaceholder('正在获取' + (roomState.kind === 'replay' ? '回放' : '直播') + '线路…', true);
-    get('/api/v2/room/' + encodeURIComponent(roomState.source) + '/' + encodeURIComponent(roomState.roomId), { kind: roomState.kind }, function (err, response) {
+    get('/api/v2/room/' + encodeURIComponent(roomState.source) + '/' + encodeURIComponent(roomState.roomId), { kind: roomState.kind, sport: roomState.apiSport || '', date: roomState.apiDate || '' }, function (err, response) {
       if (state.room !== roomState) return;
       var data = response && response.data || {}; var signals = data.signals || data.streams || data.archors || [];
       if (!Array.isArray(signals)) signals = Object.keys(signals).map(function (key) { return signals[key]; });
@@ -861,7 +894,7 @@
     roomStatusTimer = window.setInterval(function () {
       if (state.room !== roomState || roomState.ended || document.hidden) return;
       var statusPath = roomState.source === 'xixi' ? '/api/v2/room/xixi/' + encodeURIComponent(roomState.roomId) : '/api/v2/room/' + encodeURIComponent(roomState.source) + '/' + encodeURIComponent(roomState.roomId);
-      get(statusPath, { kind: roomState.kind }, function (err, response) {
+      get(statusPath, { kind: roomState.kind, sport: roomState.apiSport || '', date: roomState.apiDate || '' }, function (err, response) {
         if (err || state.room !== roomState) return;
         if (isRoomFinished(response && response.data)) showPlaybackEnded('直播已结束');
       });
@@ -900,13 +933,14 @@
   }
   function selectSignal(index, signals) {
     var signal = signals[index] || {}; var url = signal.url || signal.stream_url || signal.play_url || signal.m3u8 || '';
-    if (state.room) { state.room.signalIndex = index; state.room.lastError = ''; }
+    var roomState = state.room; var signalRequest = roomState ? (roomState.signalRequest || 0) + 1 : 0;
+    if (roomState) { roomState.signalIndex = index; roomState.lastError = ''; roomState.signalRequest = signalRequest; }
     layer.querySelectorAll('.signal-button').forEach(function (button) { button.classList.toggle('is-active', Number(button.getAttribute('data-signal')) === index); });
     showSignalPanel();
     if (signal.resolve) {
       setVideoPlaceholder('正在获取直播源…', true);
       api(signal.resolve, function (resolveError, resolveResponse) {
-        if (!state.room || !state.room.signals || state.room.signals[index] !== signal) return;
+        if (state.room !== roomState || !state.room || state.room.signalRequest !== signalRequest || !state.room.signals || state.room.signals[index] !== signal) return;
         if (resolveError) { setPlaybackError('直播源获取失败，请重试', resolveError.message || 'HTTP 0'); showPlayerControls(); focusById('player-retry'); return; }
         var resolved = resolveResponse && resolveResponse.data || {};
         if (resolved.status === 'finished' && state.room.kind !== 'replay') { showPlaybackEnded('直播已结束'); return; }
@@ -930,15 +964,21 @@
     video.onpause = function () { if (state.room) state.room.playing = false; cancelFrameReveal(); layer.classList.remove('is-buffering'); updatePlayerControl(); showPlayerControls(); };
     video.onwaiting = function () { if (state.room) state.room.playing = false; layer.classList.add('is-buffering'); setVideoPlaceholder('正在缓冲…', true); showPlayerControls(); };
     video.onended = function () { showPlaybackEnded(state.room && state.room.kind === 'live' ? '直播已结束' : '播放已结束'); };
-    if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video); }
+    // Some Raket playlists use text/html despite containing valid EXT-X tags.
+    // hls.js accepts the HLS contents; native browser sniffing may reject them.
+    var preferHls = state.room.source === 'raket';
+    if (!preferHls && video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video); }
     else if (window.Hls && window.Hls.isSupported()) {
       state.hls = new window.Hls();
       state.hls.loadSource(url); state.hls.attachMedia(video);
       state.hls.on(window.Hls.Events.MANIFEST_PARSED, function () { requestVideoPlayback(video); });
       state.hls.on(window.Hls.Events.ERROR, function (event, detail) { if (detail && detail.fatal) handlePlaybackFailure(video, new Error('HLS playback error')); });
     }
-    else { setPlaybackError('当前设备无法播放 HLS', 'HLS unsupported'); focusById('player-retry'); }
-    if (!window.Hls && !hlsScriptRequested) { hlsScriptRequested = true; var script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; script.onload = function () { selectSignal(index, signals); }; script.onerror = function () { setPlaybackError('播放器加载失败', 'HLS script'); focusById('player-retry'); }; document.head.appendChild(script); }
+    else if (window.Hls) {
+      if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video); }
+      else { setPlaybackError('当前设备无法播放 HLS', 'HLS unsupported'); focusById('player-retry'); }
+    }
+    if (!window.Hls && !hlsScriptRequested) { hlsScriptRequested = true; var script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; script.onload = function () { var current = state.room; if (current && !current.native && current.signals && current.signals.length) selectSignal(current.signalIndex, current.signals); }; script.onerror = function () { hlsScriptRequested = false; if (!state.room || state.room.native) return; setPlaybackError('播放器加载失败', 'HLS script'); focusById('player-retry'); }; document.head.appendChild(script); }
   }
   function closeRoom() { if (!state.room) return; cancelFrameReveal(); var previous = state.room.previous; var video = document.getElementById('room-video'); if (signalHideTimer) window.clearTimeout(signalHideTimer); if (controlsHideTimer) window.clearTimeout(controlsHideTimer); if (roomStatusTimer) window.clearInterval(roomStatusTimer); signalHideTimer = null; controlsHideTimer = null; roomStatusTimer = null; if (video) { video.pause(); video.removeAttribute('src'); video.load(); } if (state.hls && state.hls.destroy) state.hls.destroy(); state.hls = null; if (window.KafeiTVPlayer && window.KafeiTVPlayer.close) window.KafeiTVPlayer.close(); setNativePlaybackActive(false); var exit = document.exitFullscreen || document.webkitExitFullscreen; if (fullscreenActive() && exit) { var exitRequest = exit.call(document); if (exitRequest && exitRequest.catch) exitRequest.catch(function () {}); } state.room = null; layer.classList.remove('is-controls-hidden', 'is-ended', 'is-playback-error'); layer.hidden = true; layer.innerHTML = ''; if (!focusById(previous)) focusById(firstCardId()); }
   function enterPage(page) { if (!pages[page]) return; state.page = page; state.category = 'all'; state.focused = 'nav-' + page; loadPage(state.focused); }
@@ -970,8 +1010,8 @@
   window.KafeiTVResume = function () { readNativeUpdateStatus(); };
   window.KafeiTVSaveState = function () {
     var room = state.room;
-    return { page: state.page, source: state.source, category: state.category, focused: room ? room.previous : state.focused, standingsLeague: standingsLeague, standingsFocus: standingsFocus,
-      room: room ? { source: room.source, roomId: room.roomId, matchId: room.matchId, kind: room.kind, title: room.title, signalIndex: room.signalIndex,
+    return { page: state.page, source: state.source, category: state.category, raketCategories: raketCategories, focused: room ? room.previous : state.focused, standingsLeague: standingsLeague, standingsFocus: standingsFocus,
+      room: room ? { source: room.source, roomId: room.roomId, matchId: room.matchId, kind: room.kind, title: room.title, apiSport: room.apiSport, apiDate: room.apiDate, signalIndex: room.signalIndex,
         paused: !room.playing && !room.lastError && !layer.classList.contains('is-loading') && !layer.classList.contains('is-buffering') } : null };
   };
   window.KafeiTVRestoreState = function (saved) {
@@ -979,15 +1019,20 @@
     coreRecoveryPending = false;
     if (Object.prototype.hasOwnProperty.call(pages, saved.page)) state.page = saved.page;
     if (sources.some(function (source) { return source.id === saved.source; })) state.source = saved.source;
-    if (categories.some(function (category) { return category.id === saved.category; })) state.category = saved.category;
+    if (Array.isArray(saved.raketCategories)) {
+      var savedCategories = saved.raketCategories.filter(function (c) { return c && /^[a-z0-9-]{1,40}$/.test(c.id) && typeof c.label === 'string' && c.label.length <= 40; });
+      if (savedCategories.some(function (c) { return c.id === 'all'; })) raketCategories = savedCategories.slice(0,40);
+    }
+    if (currentCategories().some(function (category) { return category.id === saved.category; })) state.category = saved.category;
     if (typeof saved.standingsLeague === 'string' && /^[a-z0-9-]{1,80}$/.test(saved.standingsLeague)) standingsLeague = saved.standingsLeague;
     if (typeof saved.standingsFocus === 'string' && /^standing-[a-zA-Z0-9_-]{1,100}$/.test(saved.standingsFocus)) standingsFocus = saved.standingsFocus;
     state.focused = typeof saved.focused === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(saved.focused) ? saved.focused : 'nav-' + state.page;
     loadPage(state.focused);
     var room = saved.room;
-    if (room && (room.source === 'doubao' || room.source === 'kafei' || room.source === 'xixi') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
+    if (room && (room.source === 'doubao' || room.source === 'kafei' || room.source === 'xixi' || room.source === 'raket') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
       var card = document.createElement('button');
       card.setAttribute('data-source', room.source); card.setAttribute('data-room', room.roomId); card.setAttribute('data-match', String(room.matchId || ''));
+      card.setAttribute('data-api-sport', String(room.apiSport || '')); card.setAttribute('data-api-date', String(room.apiDate || ''));
       card.setAttribute('data-kind', room.kind); card.setAttribute('data-title', String(room.title || '').slice(0, 256)); card.setAttribute('data-focus', state.focused);
       openRoom(card);
       state.room.preferredSignalIndex = Math.max(0, Math.min(100, Number(room.signalIndex) || 0));

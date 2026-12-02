@@ -39,6 +39,9 @@ type feedItem struct {
 	Heat           interface{} `json:"heat,omitempty"`
 	SignalCount    int         `json:"signal_count,omitempty"`
 	RecordingCount int         `json:"recording_count,omitempty"`
+	SportType      string      `json:"sport_type,omitempty"`
+	MatchDate      int64       `json:"match_date,omitempty"`
+	Event          bool        `json:"event,omitempty"`
 }
 
 type sourceState struct {
@@ -87,6 +90,8 @@ func (s *Server) apiV2(w http.ResponseWriter, r *http.Request) {
 		s.aggregateFeed(w, r)
 	case r.URL.Path == "/api/v2/standings":
 		s.xixiStandings(w, r)
+	case r.URL.Path == "/api/v2/categories":
+		s.raketCategories(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v2/room/"):
 		s.unifiedRoom(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v2/play/"):
@@ -224,7 +229,7 @@ func (s *Server) aggregateFeed(w http.ResponseWriter, r *http.Request) {
 		view = "home"
 	}
 	filter := r.URL.Query().Get("source")
-	if filter != "kafei" && filter != "doubao" && filter != "xixi" {
+	if filter != "kafei" && filter != "doubao" && filter != "xixi" && filter != "raket" {
 		filter = "all"
 	}
 	category := r.URL.Query().Get("category")
@@ -237,7 +242,7 @@ func (s *Server) aggregateFeed(w http.ResponseWriter, r *http.Request) {
 		size = 30
 	}
 
-	sources := []string{"kafei", "doubao", "xixi"}
+	sources := []string{"kafei", "doubao", "xixi", "raket"}
 	if filter != "all" {
 		sources = []string{filter}
 	}
@@ -318,6 +323,9 @@ func (r feedResult) StateName() string {
 }
 
 func (s *Server) fetchFeed(r *http.Request, source, view, category string, page, size int) feedResult {
+	if source == "raket" {
+		return s.raketFeed(r, view, category, page, size)
+	}
 	result := feedResult{Source: source, State: sourceState{Status: "error", Message: source + ": 上游暂时不可用"}}
 	var requestPath string
 	query := url.Values{}
@@ -516,12 +524,41 @@ func (s *Server) fetchSource(ctx context.Context, source, requestPath string, qu
 			return flight.body, false, flight.err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullPath, nil)
+	method := http.MethodGet
+	var requestBody io.Reader
+	if source == "raket" {
+		method = http.MethodPost
+		payload := map[string]interface{}{}
+		for name := range query {
+			payload[name] = query.Get(name)
+		}
+		if date := query.Get("date"); date != "" {
+			payload["date"] = json.Number(date)
+		}
+		if query.Get("fresh") == "true" {
+			payload["fresh"] = true
+		}
+		body, marshalErr := json.Marshal(payload)
+		if marshalErr != nil {
+			return nil, false, marshalErr
+		}
+		requestBody = strings.NewReader(string(body))
+		fullPath, err = upstreamURL(base, requestPath, nil)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, fullPath, requestBody)
 	if err != nil {
 		return nil, false, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+	if source == "raket" {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Referer", strings.TrimRight(base, "/")+"/sports")
+		req.Header.Set("Origin", strings.TrimRight(base, "/"))
+	}
 	if source == "doubao" {
 		req.Header.Set("Referer", strings.TrimRight(base, "/")+"/")
 	} else if source == "xixi" {
@@ -628,6 +665,8 @@ func (s *Server) sourceClient(source string) (string, *http.Client, error) {
 		return s.cfg.DoubaoUpstream, s.doubaoClient, nil
 	case "xixi":
 		return s.cfg.XixiUpstream, s.xixiClient, nil
+	case "raket":
+		return s.cfg.RaketUpstream, s.raketClient, nil
 	default:
 		return "", nil, errors.New("unknown source")
 	}
@@ -916,6 +955,10 @@ func normalizeDoubaoReplays(data map[string]interface{}) []feedItem {
 
 func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v2/room/"), "/")
+	if len(parts) == 2 && parts[0] == "raket" {
+		s.raketRoom(w, r, parts[1])
+		return
+	}
 	if len(parts) != 2 || (parts[0] != "kafei" && parts[0] != "doubao" && parts[0] != "xixi") {
 		http.NotFound(w, r)
 		return
@@ -988,6 +1031,10 @@ func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolvePlayback(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v2/play/"), "/")
+	if len(parts) == 3 && parts[0] == "raket" && parts[1] == "live" {
+		s.raketPlay(w, r, parts[2])
+		return
+	}
 	if len(parts) != 3 || (parts[0] != "kafei" && parts[0] != "doubao" && parts[0] != "xixi") || (parts[1] != "live" && parts[1] != "replay") {
 		http.NotFound(w, r)
 		return

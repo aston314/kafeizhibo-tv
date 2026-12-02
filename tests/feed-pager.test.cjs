@@ -24,6 +24,20 @@ function data(source, ids, hasMore = false, cursor = '') {
   return { items: ids.map(id => ({ source, id, room_id: String(id) })), hasMore, nextCursor: cursor, sources: { [source]: { status: 'ok' } } };
 }
 
+test('Raket pages remain usable while all three other sources are pending or failed', () => {
+  const h = harness(['doubao', 'kafei', 'xixi', 'raket']); h.pager.start();
+  h.reply('raket', data('raket', ['one'], true));
+  assert.deepEqual(h.cards.map(c => c.source + ':' + c.id), ['raket:one']);
+  h.pager.loadMore();
+  assert.equal(h.requests.at(-1).source, 'raket'); assert.equal(h.requests.at(-1).page, 2);
+  h.reply('raket', data('raket', ['two']));
+  h.reply('kafei', null, new Error('HTTP 502'));
+  h.pager.retry('kafei');
+  assert.deepEqual(h.cards.map(c => c.id), ['one', 'two']);
+  assert.equal(h.requests.filter(r => r.source === 'raket').length, 2);
+  h.pager.abort(); assert.ok(h.requests.filter(r => !r.answered).every(r => r.aborted));
+});
+
 test('fast source becomes usable before the slow source finishes', () => {
   const h = harness(); h.pager.start();
   assert.deepEqual(h.requests.map(r => r.source), ['doubao', 'kafei']);

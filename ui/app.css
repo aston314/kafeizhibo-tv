@@ -27,11 +27,16 @@ h1 { margin:0; font-size:1.7em; line-height:1.1; font-weight:700; letter-spacing
 .category-slot { flex:1; min-width:0; }
 .filter-groups { display:flex; flex-direction:column; align-items:flex-end; }
 .category-row { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; }
+.sports-category-row.is-scrollable { width:100%; max-width:100%; flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; overflow-y:hidden; padding:.45em .4em; scrollbar-width:none; }
+.sports-category-row.is-scrollable::-webkit-scrollbar { display:none; }
+.sports-category-row.is-scrollable > .category-chip { flex:none; white-space:nowrap; }
 .category-chip { min-width:0; padding:.4em 1em; border:0; border-radius:2em; background:#22292d; color:#aeb7ba; }
 .category-chip.is-selected { background:#ff7a1a; color:#1a0d02; font-weight:700; }
 .category-chip:focus, .category-chip:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a, 0 0 1.2em rgba(255,122,26,.5); }
 .source-row .category-chip { background:#263237; font-size:.82em; }
 .source-row .category-chip.is-selected { background:#4d6870; color:#f1f3f2; }
+.event-teams { display:flex; align-items:center; }
+.event-title { width:100%; font-weight:700; line-height:1.35; max-height:2.7em; overflow:hidden; }
 .source-health { min-height:0; color:#f4b35f; font-size:.72em; text-align:right; opacity:0; transition:opacity .15s; }
 .source-health.is-visible { opacity:1; }
 .source-health.is-multi { height:1.8em; line-height:1.8; white-space:nowrap; }
