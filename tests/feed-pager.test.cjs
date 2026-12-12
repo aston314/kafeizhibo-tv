@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { create } = require('../ui/feed-pager.js');
 
-function harness(sources = ['doubao', 'kafei']) {
+function harness(sources = ['sourceA', 'kafei']) {
   const requests = [], events = [], cards = [];
   const pager = create({
     sources,
@@ -25,7 +25,7 @@ function data(source, ids, hasMore = false, cursor = '') {
 }
 
 test('Raket pages remain usable while all three other sources are pending or failed', () => {
-  const h = harness(['doubao', 'kafei', 'xixi', 'raket']); h.pager.start();
+  const h = harness(['sourceA', 'kafei', 'xixi', 'raket']); h.pager.start();
   h.reply('raket', data('raket', ['one'], true));
   assert.deepEqual(h.cards.map(c => c.source + ':' + c.id), ['raket:one']);
   h.pager.loadMore();
@@ -40,9 +40,9 @@ test('Raket pages remain usable while all three other sources are pending or fai
 
 test('fast source becomes usable before the slow source finishes', () => {
   const h = harness(); h.pager.start();
-  assert.deepEqual(h.requests.map(r => r.source), ['doubao', 'kafei']);
-  h.reply('doubao', data('doubao', [1, 2]));
-  assert.deepEqual(h.cards.map(c => c.source), ['doubao', 'doubao']);
+  assert.deepEqual(h.requests.map(r => r.source), ['sourceA', 'kafei']);
+  h.reply('sourceA', data('sourceA', [1, 2]));
+  assert.deepEqual(h.cards.map(c => c.source), ['sourceA', 'sourceA']);
   assert.equal(h.pager.snapshot().loading, true);
   h.reply('kafei', data('kafei', [3]));
   assert.deepEqual(h.cards.map(c => c.id), [1, 2, 3]);
@@ -51,10 +51,10 @@ test('fast source becomes usable before the slow source finishes', () => {
 
 test('pagination uses each source cursor and never waits for another source', () => {
   const h = harness(); h.pager.start();
-  h.reply('doubao', data('doubao', [1], true, 'doubao-next'));
+  h.reply('sourceA', data('sourceA', [1], true, 'sourceA-next'));
   h.pager.loadMore(); h.pager.loadMore();
-  assert.deepEqual(h.requests.map(r => [r.source, r.page, r.cursor]), [['doubao', 1, ''], ['kafei', 1, ''], ['doubao', 2, 'doubao-next']]);
-  h.reply('doubao', data('doubao', [2]));
+  assert.deepEqual(h.requests.map(r => [r.source, r.page, r.cursor]), [['sourceA', 1, ''], ['kafei', 1, ''], ['sourceA', 2, 'sourceA-next']]);
+  h.reply('sourceA', data('sourceA', [2]));
   h.reply('kafei', data('kafei', [3], true, 'kafei-next'));
   h.pager.loadMore();
   assert.deepEqual(h.requests.at(-1).source, 'kafei');
@@ -67,19 +67,19 @@ test('pagination uses each source cursor and never waits for another source', ()
 
 test('retry only repeats the failed source and page, preserving healthy cards', () => {
   const h = harness(); h.pager.start();
-  h.reply('doubao', data('doubao', [1], true, 'cursor-2'));
+  h.reply('sourceA', data('sourceA', [1], true, 'cursor-2'));
   h.reply('kafei', null, new Error('HTTP 502'));
   h.pager.loadMore();
-  h.reply('doubao', null, new Error('timeout'));
+  h.reply('sourceA', null, new Error('timeout'));
   const healthyCard = h.cards[0];
-  h.pager.retry('doubao');
-  assert.equal(h.pager.snapshot().states.doubao.retrying, true);
+  h.pager.retry('sourceA');
+  assert.equal(h.pager.snapshot().states.sourceA.retrying, true);
   assert.deepEqual(h.requests.at(-1).page, 2);
   assert.deepEqual(h.requests.at(-1).cursor, 'cursor-2');
-  h.reply('doubao', data('doubao', [2]));
+  h.reply('sourceA', data('sourceA', [2]));
   h.pager.retry('kafei');
   assert.deepEqual(h.requests.at(-1).page, 1);
-  assert.equal(h.requests.filter(r => r.source === 'doubao').length, 3);
+  assert.equal(h.requests.filter(r => r.source === 'sourceA').length, 3);
   h.reply('kafei', data('kafei', [3]));
   assert.equal(h.cards[0], healthyCard);
   assert.equal(h.pager.snapshot().failed, false);
@@ -90,7 +90,7 @@ test('canceled pages abort both requests and ignore late success or failure', ()
   const h = harness(); h.pager.start(); const count = h.events.length;
   h.pager.abort();
   assert.ok(h.requests.every(r => r.aborted));
-  h.reply('doubao', data('doubao', [1]));
+  h.reply('sourceA', data('sourceA', [1]));
   h.reply('kafei', null, new Error('aborted'));
   h.pager.loadMore(); h.pager.retry('kafei');
   assert.equal(h.events.length, count);
@@ -100,15 +100,15 @@ test('canceled pages abort both requests and ignore late success or failure', ()
 
 test('same-source overlap is deduplicated but matching IDs across sources remain separate', () => {
   const h = harness(); h.pager.start();
-  h.reply('doubao', data('doubao', [1, 2], true));
+  h.reply('sourceA', data('sourceA', [1, 2], true));
   h.reply('kafei', data('kafei', [1]));
-  h.pager.loadMore(); h.reply('doubao', data('doubao', [2, 3]));
-  assert.deepEqual(h.cards.map(c => c.source + ':' + c.id), ['doubao:1', 'doubao:2', 'kafei:1', 'doubao:3']);
+  h.pager.loadMore(); h.reply('sourceA', data('sourceA', [2, 3]));
+  assert.deepEqual(h.cards.map(c => c.source + ':' + c.id), ['sourceA:1', 'sourceA:2', 'kafei:1', 'sourceA:3']);
 });
 
 test('empty or repeated pages stop automatic pagination', () => {
   const h = harness(); h.pager.start();
-  h.reply('doubao', data('doubao', [], true));
+  h.reply('sourceA', data('sourceA', [], true));
   h.reply('kafei', data('kafei', [1], true));
   h.pager.loadMore(); h.reply('kafei', data('kafei', [1], true));
   h.pager.loadMore();
@@ -118,9 +118,9 @@ test('empty or repeated pages stop automatic pagination', () => {
 
 test('an unchanged cursor cannot loop and one empty source does not hide another', () => {
   const h = harness(); h.pager.start();
-  h.reply('doubao', data('doubao', [1], true, 'same'));
+  h.reply('sourceA', data('sourceA', [1], true, 'same'));
   h.reply('kafei', data('kafei', []));
-  h.pager.loadMore(); h.reply('doubao', data('doubao', [2], true, 'same'));
+  h.pager.loadMore(); h.reply('sourceA', data('sourceA', [2], true, 'same'));
   h.pager.loadMore();
   assert.deepEqual(h.cards.map(c => c.id), [1, 2]);
   assert.equal(h.requests.length, 3);
@@ -128,26 +128,26 @@ test('an unchanged cursor cannot loop and one empty source does not hide another
 
 test('synchronous request failure does not stop the other source starting', () => {
   const sources = [], events = [];
-  const pager = create({ sources: ['doubao', 'kafei'], request(source, page, cursor, done) { sources.push(source); if (source === 'doubao') throw new Error('offline'); done(null, data(source, [1])); }, onChange(event) { events.push(event); } });
+  const pager = create({ sources: ['sourceA', 'kafei'], request(source, page, cursor, done) { sources.push(source); if (source === 'sourceA') throw new Error('offline'); done(null, data(source, [1])); }, onChange(event) { events.push(event); } });
   pager.start();
-  assert.deepEqual(sources, ['doubao', 'kafei']);
-  assert.equal(pager.snapshot().states.doubao.status, 'error');
+  assert.deepEqual(sources, ['sourceA', 'kafei']);
+  assert.equal(pager.snapshot().states.sourceA.status, 'error');
   assert.equal(pager.snapshot().states.kafei.status, 'ok');
   assert.equal(events.filter(e => e.items.length).length, 1);
 });
 
 test('third source loads independently, retries alone, and leaves both other feeds intact', () => {
-  const h = harness(['doubao', 'kafei', 'xixi']);
+  const h = harness(['sourceA', 'kafei', 'xixi']);
   h.pager.start();
-  assert.deepEqual(h.requests.map(r => r.source), ['doubao', 'kafei', 'xixi']);
-  h.reply('doubao', data('doubao', [1], true, 'db-next'));
+  assert.deepEqual(h.requests.map(r => r.source), ['sourceA', 'kafei', 'xixi']);
+  h.reply('sourceA', data('sourceA', [1], true, 'db-next'));
   h.reply('kafei', data('kafei', [2], true, 'kf-next'));
   h.reply('xixi', null, new Error('HTTP 502'));
   h.pager.loadMore();
   assert.deepEqual(h.requests.slice(3).map(r => [r.source, r.page, r.cursor]), [
-    ['doubao', 2, 'db-next'], ['kafei', 2, 'kf-next']
+    ['sourceA', 2, 'db-next'], ['kafei', 2, 'kf-next']
   ]);
-  h.reply('doubao', data('doubao', [3]));
+  h.reply('sourceA', data('sourceA', [3]));
   h.reply('kafei', data('kafei', [4]));
   const before = h.cards.map(card => card.id);
   h.pager.retry('xixi');
@@ -156,7 +156,7 @@ test('third source loads independently, retries alone, and leaves both other fee
   assert.deepEqual(h.cards.map(card => card.id), before);
   h.reply('xixi', data('xixi', [5]));
   assert.deepEqual(h.cards.map(card => card.source + ':' + card.id), [
-    'doubao:1', 'kafei:2', 'doubao:3', 'kafei:4', 'xixi:5'
+    'sourceA:1', 'kafei:2', 'sourceA:3', 'kafei:4', 'xixi:5'
   ]);
   assert.equal(h.pager.snapshot().failed, false);
 });

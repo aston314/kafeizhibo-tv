@@ -25,7 +25,7 @@ function clock() {
 function error(status) { return Object.assign(new Error('HTTP ' + status), { status }); }
 function harness() {
   const timer = clock(), requests = [], results = [];
-  const controller = start({ ...timer, request(done, timeout) {
+  const controller = start({ ...timer, random: () => 0.25, request(done, timeout) {
     const request = { done, timeout, aborted: false };
     requests.push(request);
     return { abort() { request.aborted = true; done(error(0)); } };
@@ -58,11 +58,11 @@ test('persistent failures stop after two attempts and permanent rejection is not
   }
 });
 
-test('retry shares the original eight-second deadline and aborts a stuck request', () => {
-  const h = harness(); assert.equal(h.requests[0].timeout, 6200);
-  h.timer.tick(6000); h.requests[0].done(error(504)); h.timer.tick(200);
-  assert.equal(h.requests[1].timeout, 1800);
-  h.timer.tick(1800);
+test('retry shares the original twenty-second deadline and aborts a stuck request', () => {
+  const h = harness(); assert.equal(h.requests[0].timeout, 12000);
+  h.timer.tick(12000); h.requests[0].done(error(504)); h.timer.tick(200);
+  assert.equal(h.requests[1].timeout, 7800);
+  h.timer.tick(7800);
   assert.equal(h.results.length, 1); assert.equal(h.requests[1].aborted, true);
   assert.equal(h.results[0][0].status, 408);
   h.requests[1].done(null, { stale: true });
@@ -89,8 +89,8 @@ test('synchronous completion and duplicate callbacks cannot create phantom attem
 
 test('one source can retry while the other source remains usable and continues paging', () => {
   const timer = clock(), requests = [], cards = [];
-  const pager = create({ sources: ['doubao', 'kafei'], request(source, page, cursor, done) {
-    return start({ ...timer, request(complete) {
+  const pager = create({ sources: ['sourceA', 'kafei'], request(source, page, cursor, done) {
+    return start({ ...timer, random: () => 0.25, request(complete) {
       const request = { source, page, cursor, complete, aborted: false }; requests.push(request);
       return { abort() { request.aborted = true; complete(error(0)); } };
     }, done });
@@ -98,11 +98,11 @@ test('one source can retry while the other source remains usable and continues p
   pager.start();
   requests[0].complete(error(502));
   requests[1].complete(null, { items: [{ id: 'kafei-1' }], hasMore: true });
-  assert.equal(pager.snapshot().states.doubao.loading, true);
+  assert.equal(pager.snapshot().states.sourceA.loading, true);
   assert.deepEqual(cards.map(c => c.id), ['kafei-1']);
   pager.loadMore(); assert.equal(requests[2].source, 'kafei'); assert.equal(requests[2].page, 2);
-  timer.tick(200); assert.equal(requests[3].source, 'doubao'); assert.equal(requests[3].page, 1);
-  requests[3].complete(null, { items: [{ id: 'doubao-1' }] });
+  timer.tick(200); assert.equal(requests[3].source, 'sourceA'); assert.equal(requests[3].page, 1);
+  requests[3].complete(null, { items: [{ id: 'sourceA-1' }] });
   const count = cards.length;
   pager.abort(); requests[2].complete(null, { items: [{ id: 'late-card' }] }); timer.tick(10000);
   assert.equal(cards.length, count); assert.equal(requests.length, 4); assert.equal(timer.pending, 0);

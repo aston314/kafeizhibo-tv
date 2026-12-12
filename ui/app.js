@@ -2,14 +2,14 @@
   'use strict';
   if (!NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
   var categories = [{ id: 'all', label: '全部' }, { id: 'hot', label: '热门' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '3', label: '网球' }, { id: '19', label: '台球' }];
-  var sources = [{ id: 'all', label: '全部来源' }, { id: 'doubao', label: '豆包直播' }, { id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }, { id: 'raket', label: 'Raket TV' }];
-  var feedSources = ['doubao', 'kafei', 'xixi', 'raket'];
+  var sources = [{ id: 'all', label: '全部来源' }, { id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }, { id: 'raket', label: 'Raket TV' }];
+  var feedSources = ['kafei', 'xixi', 'raket'];
   var raketCategories = [{ id: 'all', label: '全部' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '6', label: '板球' }, { id: 'so-motogp', label: '摩托车赛' }, { id: 'so-f1', label: 'F1赛车' }];
   var raketCategoriesReady = false;
   var raketCategoriesRequest = null;
   var pages = { home: ['首页', '首页'], live: ['全部直播', '全部直播'], schedule: ['赛程', '赛程'], replay: ['录像回放', '录像回放'], standings: ['积分榜', '积分榜'], support: ['打赏', '打赏'], settings: ['设置', '设置'] };
   var PAGE_SIZE = 12;
-  var state = { page: 'home', category: 'all', source: 'doubao', request: 0, cards: [], room: null, focused: null, hls: null, feeds: {}, loadingMore: false, supportModal: false, supportPrevious: null, appVersion: '', appVersionCode: 0, update: null };
+  var state = { page: 'home', category: 'all', source: 'kafei', request: 0, cards: [], room: null, focused: null, hls: null, feeds: {}, loadingMore: false, supportModal: false, supportPrevious: null, appVersion: '', appVersionCode: 0, update: null };
   var content = document.getElementById('page-content');
   var mainArea = document.querySelector('.main-area');
   var layer = document.getElementById('room-layer');
@@ -40,7 +40,7 @@
 
   function escapeHTML(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]; }); }
   function api(path, callback, timeout) {
-    var xhr = new XMLHttpRequest(); var finished = false; xhr.open('GET', path, true); xhr.timeout = timeout || 45000;
+    var xhr = new XMLHttpRequest(); var finished = false; xhr.open('GET', path, true); xhr.timeout = timeout || 95000;
     function finish(error, value) { if (finished) return; finished = true; callback(error, value); }
     function failure(message, status, retryable) { var error = new Error(message); error.status = status; error.retryable = !!retryable; return error; }
     xhr.onreadystatechange = function () {
@@ -167,8 +167,8 @@
   function rows(response) { var data = response && response.data; return Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : data && Array.isArray(data.rows) ? data.rows : []; }
   function totalCount(response) { var value = response && response.total; if (value == null && response && response.data && !Array.isArray(response.data)) value = response.data.total; if (value == null) return null; value = Number(value); return isFinite(value) && value >= 0 ? value : null; }
   function get(path, params, callback, timeout) { var query = []; Object.keys(params).forEach(function (key) { query.push(encodeURIComponent(key) + '=' + encodeURIComponent(params[key])); }); return api(path + (query.length ? '?' + query.join('&') : ''), callback, timeout); }
-  function sourceLabel(source) { return source === 'doubao' ? '豆包直播' : source === 'xixi' ? '西西直播' : source === 'raket' ? 'Raket TV' : '咖啡直播'; }
-  function imageURL(value, source) { if (!value) return ''; if (/^https?:\/\//i.test(value)) return value; var base = source === 'doubao' ? 'https://www.doubaozhibo.com' : source === 'xixi' ? 'https://www.xixizb.com' : source === 'raket' ? 'https://rakettv.win' : 'https://kafeizhibo.cc'; return base + (value.charAt(0) === '/' ? value : '/' + value); }
+  function sourceLabel(source) { return source === 'xixi' ? '西西直播' : source === 'raket' ? 'Raket TV' : '咖啡直播'; }
+  function imageURL(value, source) { if (!value) return ''; if (/^https?:\/\//i.test(value)) return value; var base = source === 'xixi' ? 'https://www.xixizb.com' : source === 'raket' ? 'https://rakettv.win' : 'https://kafeizhibo.cc'; return base + (value.charAt(0) === '/' ? value : '/' + value); }
   function text(item, key, fallback) { return item && item[key] != null ? item[key] : fallback || ''; }
   function homeTeam(item) { return text(item, 'home_team', item.homeTeam && item.homeTeam.name || '主队'); }
   function awayTeam(item) { return item.event ? '' : text(item, 'away_team', item.awayTeam && item.awayTeam.name || '客队'); }
@@ -1029,7 +1029,7 @@
     state.focused = typeof saved.focused === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(saved.focused) ? saved.focused : 'nav-' + state.page;
     loadPage(state.focused);
     var room = saved.room;
-    if (room && (room.source === 'doubao' || room.source === 'kafei' || room.source === 'xixi' || room.source === 'raket') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
+    if (room && (room.source === 'kafei' || room.source === 'xixi' || room.source === 'raket') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
       var card = document.createElement('button');
       card.setAttribute('data-source', room.source); card.setAttribute('data-room', room.roomId); card.setAttribute('data-match', String(room.matchId || ''));
       card.setAttribute('data-api-sport', String(room.apiSport || '')); card.setAttribute('data-api-date', String(room.apiDate || ''));

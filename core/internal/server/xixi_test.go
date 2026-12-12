@@ -82,7 +82,7 @@ func TestXixiFeedFiltersLocallyAndPaginatesOneSourceWindow(t *testing.T) {
 	if windowCalls.Load() != 1 {
 		t.Fatalf("same five-day source window was fetched %d times", windowCalls.Load())
 	}
-	if s.client == s.xixiClient || s.doubaoClient == s.xixiClient {
+	if s.client == s.xixiClient || s.raketClient == s.xixiClient {
 		t.Fatal("XiXi must have an independent connection pool")
 	}
 }
@@ -247,7 +247,7 @@ func TestXixiWindowHasIndependentSourceAndBoundedCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if calls.Load() != 1 || s.xixiClient == s.doubaoClient {
+	if calls.Load() != 1 || s.xixiClient == s.client || s.xixiClient == s.raketClient {
 		t.Fatalf("calls=%d source clients share a pool", calls.Load())
 	}
 }

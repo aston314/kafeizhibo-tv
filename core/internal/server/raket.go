@@ -68,7 +68,7 @@ func (s *Server) raketCategories(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), s.feedTimeout)
+	ctx, cancel := upstreamIdleContext(r.Context(), s.feedTimeout, maxUpstreamRequestTime)
 	defer cancel()
 	data, _, err := s.raketData(ctx, url.Values{"action": {"sportsonline-tabs"}}, true)
 	// The base categories remain usable if supplemental category discovery fails.
@@ -102,7 +102,7 @@ func (s *Server) raketFeed(r *http.Request, view, category string, page, size in
 		return result
 	}
 	day := raketDay(r)
-	ctx, cancel := context.WithTimeout(r.Context(), s.feedTimeout)
+	ctx, cancel := upstreamIdleContext(r.Context(), s.feedTimeout, maxUpstreamRequestTime)
 	defer cancel()
 	data, stale, err := s.raketData(ctx, url.Values{"action": {"live"}, "sportType": {sport}, "date": {strconv.FormatInt(day, 10)}}, true)
 	if err != nil {
@@ -263,7 +263,7 @@ func (s *Server) raketSignals(ctx context.Context, match map[string]interface{})
 }
 
 func (s *Server) raketRoom(w http.ResponseWriter, r *http.Request, id string) {
-	ctx, cancel := context.WithTimeout(r.Context(), s.roomTimeout)
+	ctx, cancel := upstreamIdleContext(r.Context(), s.roomTimeout, maxUpstreamRequestTime)
 	defer cancel()
 	match, err := s.raketMatch(ctx, r, id)
 	if err != nil {
@@ -282,7 +282,7 @@ func (s *Server) raketRoom(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (s *Server) raketPlay(w http.ResponseWriter, r *http.Request, id string) {
-	ctx, cancel := context.WithTimeout(r.Context(), s.playbackTimeout)
+	ctx, cancel := upstreamIdleContext(r.Context(), s.playbackTimeout, maxUpstreamRequestTime)
 	defer cancel()
 	match, err := s.raketMatch(ctx, r, id)
 	if err != nil {

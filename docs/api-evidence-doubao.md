@@ -1,5 +1,7 @@
 # 豆包直播接口证据
 
+> 历史记录：豆包直播已从应用入口和可用来源中下线；本文仅保留旧接口分析，不代表当前仍支持或可连接。
+
 最后核验：2026-10-23，站点 `https://www.doubaozhibo.com`，使用 Chrome DevTools 浏览器会话，未登录账号。页面会自动创建游客 cookie；不带正常浏览器 User-Agent/Referer 的 Python 请求返回 Cloudflare `403`，补齐这些请求头后，curl 可以直接取得列表 JSON。播放链路仍应按短期 URL 和上游风控处理。
 
 ## 直播列表

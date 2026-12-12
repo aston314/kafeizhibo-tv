@@ -27,57 +27,6 @@ func TestNormalizeFeedPreservesTeamLogos(t *testing.T) {
 	if len(kafei) != 1 || kafei[0].HomeTeamLogo != "https://kafeizhibo.cc/teams/home.png" || kafei[0].AwayTeamLogo != "https://cdn.example/away.png" {
 		t.Fatalf("kafei logos were not preserved: %+v", kafei)
 	}
-
-	doubao := normalizeDoubaoSchedules(map[string]interface{}{"items": []interface{}{map[string]interface{}{
-		"match": map[string]interface{}{
-			"id": 42, "home": "主队", "away": "客队",
-			"homeLogo": "/teams/home.png", "awayLogo": "https://cdn.example/away.png",
-		},
-	}}})
-	if len(doubao) != 1 || doubao[0].HomeTeamLogo != "https://www.doubaozhibo.com/teams/home.png" || doubao[0].AwayTeamLogo != "https://cdn.example/away.png" {
-		t.Fatalf("doubao logos were not preserved: %+v", doubao)
-	}
-}
-
-func TestDoubaoLiveFeedEnrichesRoomsFromSchedules(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/home/rooms":
-			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"id":468,"title":"沙特联 临时主队 vs 临时客队","matchId":95,"league":"沙特联","status":1,"url":"/play/95-1-2"}],"total":1}}`))
-		case "/api/v1/home/schedules":
-			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"match":{"id":95,"league":"沙特联","home":"吉达联合","away":"迪里耶","homeLogo":"/teams/home.png","awayLogo":"/teams/away.png","homeScore":0,"awayScore":1,"status":1,"matchTime":"2026-10-23T15:30:00Z"},"rooms":[]}]}}`))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer upstream.Close()
-
-	cfg := product.Load()
-	cfg.DoubaoUpstream = upstream.URL
-	s := New(cfg, "test", "doubao-enrichment", false)
-	res := httptest.NewRecorder()
-	s.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v2/feed?view=live&source=doubao&category=all&page=1&size=12", nil))
-	if res.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
-	}
-	var payload struct {
-		Data struct {
-			Items []feedItem `json:"items"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
-	if len(payload.Data.Items) != 1 {
-		t.Fatalf("items=%+v", payload.Data.Items)
-	}
-	item := payload.Data.Items[0]
-	if item.HomeTeam != "吉达联合" || item.AwayTeam != "迪里耶" || item.HomeScore != float64(0) || item.AwayScore != float64(1) {
-		t.Fatalf("team metadata was not merged: %+v", item)
-	}
-	if item.HomeTeamLogo != "https://www.doubaozhibo.com/teams/home.png" || item.AwayTeamLogo != "https://www.doubaozhibo.com/teams/away.png" {
-		t.Fatalf("team logos were not merged: %+v", item)
-	}
 }
 
 func TestFixtureRoutesAndHealth(t *testing.T) {
@@ -223,7 +172,7 @@ func TestRoomFailureDoesNotUseStalePlaybackURL(t *testing.T) {
 	}
 }
 
-func TestUnifiedFixtureFeedContainsBothSources(t *testing.T) {
+func TestUnifiedFixtureFeedContainsEnabledSources(t *testing.T) {
 	s := New(product.Load(), "test", "multi-fixture", true)
 	res := httptest.NewRecorder()
 	s.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v2/feed?view=live&source=all&category=all&page=1&size=12", nil))
@@ -244,19 +193,33 @@ func TestUnifiedFixtureFeedContainsBothSources(t *testing.T) {
 	for _, item := range payload.Data.Items {
 		seen[item.Source] = true
 	}
-	if !seen["kafei"] || !seen["doubao"] || !seen["xixi"] || !seen["raket"] {
+	if !seen["kafei"] || !seen["xixi"] || !seen["raket"] || seen["doubao"] {
 		t.Fatalf("sources=%v body=%s", seen, res.Body.String())
 	}
 }
 
-func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
+func TestDoubaoSourceIsNoLongerAvailable(t *testing.T) {
+	s := New(product.Load(), "test", "disabled-doubao", true)
+	for _, route := range []struct {
+		path       string
+		statusCode int
+	}{
+		{"/api/v2/feed?source=doubao", http.StatusGone},
+		{"/api/v2/room/doubao/123", http.StatusNotFound},
+		{"/api/v2/play/doubao/live/123", http.StatusNotFound},
+	} {
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, route.path, nil))
+		if response.Code != route.statusCode {
+			t.Fatalf("%s: status=%d want=%d body=%s", route.path, response.Code, route.statusCode, response.Body.String())
+		}
+	}
+}
+
+func TestUnifiedFeedKeepsOtherSourcesWhenKafeiFails(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/archor" {
 			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		if r.URL.Path == "/api/v1/home/rooms" {
-			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"id":9,"title":"CBA 甲 vs 乙","anchor":"高清直播1","matchId":9,"league":"CBA","status":1,"url":"/play/9-1-1"}],"total":1,"page":1,"pageSize":12}}`))
 			return
 		}
 		if r.URL.Path == "/api/sports-stream" {
@@ -264,7 +227,7 @@ func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/api/v1/matches/window" {
-			_, _ = w.Write([]byte(`{"items":[]}`))
+			_, _ = w.Write([]byte(`{"items":[{"id":"x1","status":"live","sport":"足球","home":{"name":"甲"},"away":{"name":"乙"}}]}`))
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -272,7 +235,6 @@ func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
 	defer upstream.Close()
 	cfg := product.Load()
 	cfg.Upstream = upstream.URL
-	cfg.DoubaoUpstream = upstream.URL
 	cfg.XixiUpstream = upstream.URL
 	cfg.RaketUpstream = upstream.URL
 	s := New(cfg, "test", "multi-isolation", false)
@@ -294,10 +256,10 @@ func TestUnifiedFeedKeepsDoubaoWhenKafeiFails(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if len(payload.Data.Items) != 1 || payload.Data.Items[0].Source != "doubao" {
+	if len(payload.Data.Items) != 1 || payload.Data.Items[0].Source != "xixi" {
 		t.Fatalf("items=%v body=%s", payload.Data.Items, res.Body.String())
 	}
-	if payload.Sources["kafei"].Status != "error" || payload.Sources["doubao"].Status != "ok" || payload.Sources["xixi"].Status != "ok" {
+	if payload.Sources["kafei"].Status != "error" || payload.Sources["xixi"].Status != "ok" || payload.Sources["raket"].Status != "ok" {
 		t.Fatalf("sources=%v", payload.Sources)
 	}
 }
@@ -307,10 +269,6 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/archor":
 			<-r.Context().Done()
-		case "/api/v1/home/rooms":
-			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[{"id":9,"title":"CBA 甲 vs 乙","matchId":9,"status":1,"url":"/play/9-1-1"}],"total":1}}`))
-		case "/api/v1/home/schedules":
-			_, _ = w.Write([]byte(`{"success":true,"code":0,"data":{"items":[]}}`))
 		case "/api/sports-stream":
 			_, _ = w.Write([]byte(`{"matches":[]}`))
 		case "/api/v1/matches/window":
@@ -323,7 +281,6 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 
 	cfg := product.Load()
 	cfg.Upstream = upstream.URL
-	cfg.DoubaoUpstream = upstream.URL
 	cfg.XixiUpstream = upstream.URL
 	cfg.RaketUpstream = upstream.URL
 	s := New(cfg, "test", "feed-timeout", false)
@@ -346,10 +303,10 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if len(payload.Data.Items) != 1 || payload.Data.Items[0].Source != "doubao" {
+	if len(payload.Data.Items) != 0 {
 		t.Fatalf("items=%+v body=%s", payload.Data.Items, res.Body.String())
 	}
-	if payload.Sources["kafei"].Status != "error" || payload.Sources["doubao"].Status != "ok" || payload.Sources["xixi"].Status != "ok" {
+	if payload.Sources["kafei"].Status != "error" || payload.Sources["xixi"].Status != "ok" || payload.Sources["raket"].Status != "ok" {
 		t.Fatalf("sources=%+v", payload.Sources)
 	}
 }
@@ -359,8 +316,8 @@ func TestRoomAndPlaybackRequestsRespectTimeouts(t *testing.T) {
 		name, path, upstreamPath string
 		playback                 bool
 	}{
-		{name: "room details", path: "/api/v2/room/doubao/95-1-2", upstreamPath: "/api/v1/public/signals/95-1-2"},
-		{name: "playback URL", path: "/api/v2/play/doubao/live/95-1-2", upstreamPath: "/api/v1/public/signals/95-1-2/play", playback: true},
+		{name: "room details", path: "/api/v2/room/kafei/95-1-2", upstreamPath: "/api/v1/room/95-1-2"},
+		{name: "playback URL", path: "/api/v2/play/kafei/live/95-1-2", upstreamPath: "/api/v1/room/95-1-2", playback: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -373,7 +330,7 @@ func TestRoomAndPlaybackRequestsRespectTimeouts(t *testing.T) {
 			defer upstream.Close()
 
 			cfg := product.Load()
-			cfg.DoubaoUpstream = upstream.URL
+			cfg.Upstream = upstream.URL
 			s := New(cfg, "test", "request-timeout", false)
 			if tc.playback {
 				s.playbackTimeout = 80 * time.Millisecond

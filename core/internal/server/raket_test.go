@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -75,8 +77,51 @@ func TestRaketCategoriesAreSourceSpecificTranslatedAndCached(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("category calls=%d", calls.Load())
 	}
-	if s.raketClient == s.client || s.raketClient == s.doubaoClient || s.raketClient == s.xixiClient {
+	if s.raketClient == s.client || s.raketClient == s.xixiClient {
 		t.Fatal("shared source connection pool")
+	}
+}
+
+func TestRaketReadOnlyPostUsesBoundedConnectionRecovery(t *testing.T) {
+	var requests atomic.Int32
+	canceled := make(chan struct{}, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method=%s", r.Method)
+			http.Error(w, "bad method", http.StatusMethodNotAllowed)
+			return
+		}
+		var payload map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload["action"] != "live" {
+			t.Errorf("payload=%v error=%v", payload, err)
+			http.Error(w, "bad payload", http.StatusBadRequest)
+			return
+		}
+		if requests.Add(1) == 1 {
+			<-r.Context().Done()
+			canceled <- struct{}{}
+			return
+		}
+		fmt.Fprint(w, `{"matches":[]}`)
+	}))
+	defer upstream.Close()
+	cfg := product.Load()
+	cfg.RaketUpstream = upstream.URL
+	s := New(cfg, "test", "raket-recovery", false)
+	defer s.raketClient.CloseIdleConnections()
+	recoverer := s.raketClient.Transport.(*recoveringTransport)
+	recoverer.delay = 25 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	body, _, err := s.fetchSource(ctx, "raket", "/api/sports-stream", url.Values{"action": {"live"}}, false)
+	if err != nil || string(body) != `{"matches":[]}` || requests.Load() != 2 {
+		t.Fatalf("body=%s requests=%d error=%v", body, requests.Load(), err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("superseded Raket request was not canceled")
 	}
 }
 

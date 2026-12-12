@@ -27,7 +27,7 @@ function harness() {
 test('Raket gets dynamic Chinese sports categories without replacing other sources or late page content', () => {
   const h = harness(); h.state.source = 'raket'; h.discover(); h.discover();
   assert.equal(h.requests.length, 1);
-  h.state.source = 'doubao';
+  h.state.source = 'kafei';
   h.requests[0].done(null, { data: { categories: [{ id: 'all', label: '全部' }, { id: 'so-volleyball', label: '排球' }, { id: 'tv', label: '<电视>' }] } });
   assert.equal(h.row.innerHTML, 'old'); assert.ok(h.categories().some(c => c.id === 'hot'));
   h.state.source = 'raket'; assert.ok(h.categories().some(c => c.label === '排球'));
@@ -36,10 +36,10 @@ test('Raket gets dynamic Chinese sports categories without replacing other sourc
 
 test('switching back from a Raket-only filter resets it, but common basketball selection survives', () => {
   const h = harness(); let click;
-  const chip = { getAttribute(name) { return name === 'data-filter' ? 'source' : name === 'data-source' ? 'doubao' : 'source-doubao'; }, addEventListener(type, handler) { click = handler; } };
+  const chip = { getAttribute(name) { return name === 'data-filter' ? 'source' : name === 'data-source' ? 'kafei' : 'source-kafei'; }, addEventListener(type, handler) { click = handler; } };
   h.bind({ querySelectorAll() { return [chip]; } });
   h.state.source = 'raket'; h.state.category = '6'; click();
-  assert.equal(h.loaded[0].category, 'all'); assert.equal(h.loaded[0].source, 'doubao');
+  assert.equal(h.loaded[0].category, 'all'); assert.equal(h.loaded[0].source, 'kafei');
   h.state.source = 'raket'; h.state.category = '2'; click(); assert.equal(h.loaded[1].category, '2');
 });
 

@@ -9,7 +9,8 @@
     var now = options.now || Date.now;
     var schedule = options.setTimeout || setTimeout;
     var unschedule = options.clearTimeout || clearTimeout;
-    var budget = options.budget || 8000;
+    var random = options.random || Math.random;
+    var budget = options.budget || 20000;
     var deadline = now() + budget;
     var active = true; var attempts = 0; var request = null; var retryTimer = null;
     var deadlineTimer = schedule(function () {
@@ -32,11 +33,11 @@
         answered = true; request = null;
         if (!error) { finish(null, value); return; }
         var retryable = !error.canceled && (error.retryable || [0, 408, 500, 502, 503, 504].indexOf(error.status) !== -1);
-        if (retryable && attempts < 2 && deadline - now() > 250) retryTimer = schedule(send, 200);
+        if (retryable && attempts < 2 && deadline - now() > 350) retryTimer = schedule(send, 150 + Math.floor(random() * 201));
         else finish(error);
       }
       try {
-        var pending = options.request(complete, Math.max(1, Math.min(6200, deadline - now())));
+        var pending = options.request(complete, Math.max(1, Math.min(12000, deadline - now())));
         if (active && !answered) request = pending;
       } catch (error) { complete(error); }
     }
