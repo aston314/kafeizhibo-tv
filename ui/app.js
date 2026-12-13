@@ -7,7 +7,7 @@
   var raketCategories = [{ id: 'all', label: '全部' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '6', label: '板球' }, { id: 'so-motogp', label: '摩托车赛' }, { id: 'so-f1', label: 'F1赛车' }];
   var raketCategoriesReady = false;
   var raketCategoriesRequest = null;
-  var pages = { home: ['首页', '首页'], live: ['全部直播', '全部直播'], schedule: ['赛程', '赛程'], replay: ['录像回放', '录像回放'], standings: ['积分榜', '积分榜'], support: ['打赏', '打赏'], settings: ['设置', '设置'] };
+  var pages = { home: ['首页', '首页'], live: ['全部直播', '全部直播'], tv: ['电视直播', '电视直播'], schedule: ['赛程', '赛程'], replay: ['录像回放', '录像回放'], standings: ['积分榜', '积分榜'], support: ['打赏', '打赏'], settings: ['设置', '设置'] };
   var PAGE_SIZE = 12;
   var state = { page: 'home', category: 'all', source: 'kafei', request: 0, cards: [], room: null, focused: null, hls: null, feeds: {}, loadingMore: false, supportModal: false, supportPrevious: null, appVersion: '', appVersionCode: 0, update: null };
   var content = document.getElementById('page-content');
@@ -477,9 +477,9 @@
     if (paginationObserver) paginationObserver.disconnect();
     state.feeds[feedKey] = { page: 1, hasMore: false, total: null, loading: false, local: null, cursor: '' };
     pageTitle.textContent = pages[state.page][1];
-    categorySlot.innerHTML = renderCategories();
-    bindFilters();
-    if (state.page !== 'standings' && state.page !== 'settings' && state.page !== 'support') loadRaketCategories();
+    categorySlot.innerHTML = state.page === 'tv' ? '' : renderCategories();
+    if (state.page !== 'tv') bindFilters();
+    if (state.page !== 'standings' && state.page !== 'settings' && state.page !== 'support' && state.page !== 'tv') loadRaketCategories();
     navButtons.forEach(function (button) { button.classList.toggle('is-active', button.getAttribute('data-page') === state.page); });
     if (state.page === 'support') {
       renderSupportPage(previousFocus);
@@ -491,6 +491,10 @@
     }
     if (state.page === 'standings') {
       renderStandingsPage(previousFocus);
+      return;
+    }
+    if (state.page === 'tv') {
+      loadTVChannels(request, previousFocus);
       return;
     }
     if (state.source === 'all') { loadAllSources(feedKey, request, previousFocus); return; }
@@ -522,6 +526,33 @@
       var retry = content.querySelector('[data-action="retry"]'); if (retry) retry.addEventListener('click', function () { loadPage(); });
       restoreFeedFocus(previousFocus);
       updatePagination(feedKey);
+    });
+  }
+  function tvChannelCard(channel) {
+    var id = String(channel.id || '');
+    var number = String(channel.number || '');
+    var name = String(channel.name || id);
+    return '<button class="tv-channel-card focusable" data-focus="tv-card-' + escapeHTML(id) + '" data-source="tv" data-room="' + escapeHTML(id) + '" data-match="' + escapeHTML(id) + '" data-kind="live" data-title="' + escapeHTML(name) + '" aria-label="播放' + escapeHTML(name) + '"><div class="tv-channel-art"><span class="tv-channel-badge">电视直播</span><div class="tv-channel-mark"><span>CCTV</span><strong>' + escapeHTML(number) + '</strong></div><span class="tv-channel-network">中央广播电视总台</span></div><div class="tv-channel-info"><strong>' + escapeHTML(name) + '</strong><span class="tv-channel-action"><svg aria-hidden="true"><use xlink:href="#icon-play"></use></svg>观看直播</span></div></button>';
+  }
+  function loadTVChannels(request, previousFocus) {
+    renderState('正在加载', '正在获取央视直播频道…', false);
+    activeFeedRequest = api('/api/v2/tv/channels', function (err, response) {
+      if (request !== state.request) return;
+      activeFeedRequest = null;
+      if (err) {
+        setConnection(false);
+        renderState('频道加载失败', err.message || '请检查网络连接后重试。', true, function () { loadPage(); });
+        return;
+      }
+      var channels = response && response.data && Array.isArray(response.data.channels) ? response.data.channels : [];
+      setConnection(true);
+      if (!channels.length) {
+        renderState('暂无频道', '当前没有可用的电视直播频道。', true, function () { loadPage(); });
+        return;
+      }
+      content.innerHTML = '<section class="feed-section tv-feed"><div class="section-head"><h2 class="section-title">央视直播</h2><span class="section-note">' + channels.length + ' 个频道</span></div><div class="card-grid tv-channel-grid">' + channels.map(tvChannelCard).join('') + '</div></section>';
+      content.querySelectorAll('.tv-channel-card').forEach(function (card) { card.addEventListener('click', function () { openRoom(card); }); });
+      restoreFeedFocus(previousFocus);
     });
   }
   function loadAllSources(feedKey, request, previousFocus) {
@@ -577,8 +608,9 @@
     var navigationFocus = 'nav-' + state.page;
     var navigationFocusUnchanged = previousFocus === navigationFocus && (!state.focused || state.focused === previousFocus);
     if (navigationFocusUnchanged) {
-      var firstCard = content.querySelector('.match-card');
+      var firstCard = content.querySelector('.match-card, .tv-channel-card');
       if (firstCard) { focusTarget(firstCard); state.focused = firstCard.getAttribute('data-focus'); }
+      else if (state.page === 'tv') focusById(navigationFocus);
       else focusById('source-' + state.source);
     } else {
       var restoreTarget = state.focused && state.focused !== previousFocus ? state.focused : previousFocus;
@@ -646,7 +678,7 @@
     }, feed.cursor);
   }
   function setConnection(online) { document.documentElement.setAttribute('data-connection', online ? 'connected' : 'error'); }
-  function firstCardId() { var card = content.querySelector('.match-card') || content.querySelector('[data-multi-retry]'); return card ? card.getAttribute('data-focus') : 'nav-' + state.page; }
+  function firstCardId() { var card = content.querySelector('.match-card, .tv-channel-card') || content.querySelector('[data-multi-retry]'); return card ? card.getAttribute('data-focus') : 'nav-' + state.page; }
   function focusTarget(target) {
     if (!target || !target.focus) return false;
     var scrollParents = []; var node = target.parentElement;
@@ -721,7 +753,7 @@
           if (!focusById('standing-' + standingsLeague)) focusById('retry');
           return;
         }
-        var firstCard = content.querySelector('.match-card');
+        var firstCard = content.querySelector('.match-card, .tv-channel-card');
         if (firstCard) { focusTarget(firstCard); state.focused = firstCard.getAttribute('data-focus'); return; }
         if (focusById('source-' + state.source)) return;
         focusById('cat-' + state.category);
@@ -781,15 +813,16 @@
       else if (direction === 'ArrowUp') { var aboveCard = spatialTarget(current, Array.prototype.slice.call(content.querySelectorAll('.match-card')), 'ArrowUp'); if (aboveCard) focusTarget(aboveCard); else focusById('cat-' + state.category); }
       return;
     }
-    if (current.classList.contains('match-card')) {
-      var cards = Array.prototype.slice.call(content.querySelectorAll('.match-card')); var nextCard = spatialTarget(current, cards, direction);
+    if (current.classList.contains('match-card') || current.classList.contains('tv-channel-card')) {
+      var cardSelector = current.classList.contains('tv-channel-card') ? '.tv-channel-card' : '.match-card';
+      var cards = Array.prototype.slice.call(content.querySelectorAll(cardSelector)); var nextCard = spatialTarget(current, cards, direction);
       if (nextCard) { focusTarget(nextCard); return; }
       if (direction === 'ArrowLeft') {
         var rowCards = cards.filter(function (card) { return Math.abs(card.getBoundingClientRect().top - current.getBoundingClientRect().top) < 8; });
         if (rowCards.length && rowCards[0] === current) focusById('nav-' + state.page);
       } else if (direction === 'ArrowUp') {
         var above = spatialTarget(current, cards, 'ArrowUp');
-        if (!above) focusById('cat-' + state.category);
+        if (!above) { if (state.page === 'tv') focusById('nav-tv'); else focusById('cat-' + state.category); }
       } else if (direction === 'ArrowDown') {
         var pagination = document.getElementById('pagination-loader'); var retryTargets = pagination ? visibleFocusables(pagination) : [];
         if (retryTargets.length) focusTarget(retryTargets[0]);
@@ -824,7 +857,7 @@
       if (!Array.isArray(signals)) signals = Object.keys(signals).map(function (key) { return signals[key]; });
       if (!signals.length && data.stream_url) signals = [{ name: '默认线路', url: data.stream_url }];
       renderSignals(signals, err, data);
-      if (!err && roomState.kind !== 'replay' && !isRoomFinished(data)) startRoomStatusPolling(roomState);
+      if (!err && roomState.source !== 'tv' && roomState.kind !== 'replay' && !isRoomFinished(data)) startRoomStatusPolling(roomState);
     });
   }
   function renderSignals(signals, err, roomData) {

@@ -113,9 +113,22 @@ h1 { margin:0; font-size:1.7em; line-height:1.1; font-weight:700; letter-spacing
 .section-head:empty { display:none; }
 .section-note { color:#aeb7ba; font-size:.88em; }
 .card-grid { display:flex; flex-wrap:wrap; padding:.35em; }
-.card-grid > .match-card { flex:none; width:calc(25% - 1.05em); margin:.5em; }
+.card-grid > .match-card, .card-grid > .tv-channel-card { flex:none; width:calc(25% - 1.05em); margin:.5em; }
 .match-card { display:block; width:100%; min-width:0; padding:0; border:0; border-radius:.8em; overflow:hidden; background:#181d20; text-align:left; }
 .card-grid .match-card:focus, .card-grid .match-card:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a, 0 0 1.2em rgba(255,122,26,.5); }
+.tv-channel-card { display:block; width:100%; min-width:0; padding:0; border:0; border-radius:.8em; overflow:hidden; background:#181d20; color:#f1f3f2; text-align:left; }
+.tv-channel-card:focus, .tv-channel-card:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a, 0 0 1.2em rgba(255,122,26,.5); }
+.tv-channel-art { position:relative; height:0; padding-top:56.25%; overflow:hidden; border-radius:.8em .8em 0 0; background:radial-gradient(ellipse at 50% 45%,#30363a,#1c2225 68%,#171c1f); }
+.tv-channel-art:after { content:""; position:absolute; inset:45% 0 0; background:linear-gradient(transparent,rgba(0,0,0,.58)); }
+.tv-channel-badge { position:absolute; z-index:1; top:.6em; left:.65em; padding:.16em .55em; border-radius:.35em; background:rgba(20,24,26,.76); color:#ffd0b0; font-size:.76em; font-weight:700; }
+.tv-channel-mark { position:absolute; z-index:1; top:50%; left:50%; display:flex; align-items:center; transform:translate(-50%,-50%); color:#f1f3f2; }
+.tv-channel-mark span { font-size:1.05em; font-weight:800; letter-spacing:.02em; }
+.tv-channel-mark strong { margin-left:.2em; color:#ff7a1a; font-size:2.4em; line-height:1; font-weight:800; }
+.tv-channel-network { position:absolute; z-index:1; right:.8em; bottom:.65em; left:.8em; color:#d5dcde; font-size:.74em; text-align:center; }
+.tv-channel-info { min-height:4.1em; padding:.7em .85em .75em; }
+.tv-channel-info > strong { display:block; overflow:hidden; font-size:.92em; line-height:1.35; text-overflow:ellipsis; white-space:nowrap; }
+.tv-channel-action { display:flex; align-items:center; margin-top:.4em; color:#aeb7ba; font-size:.78em; }
+.tv-channel-action svg { width:1em; height:1em; margin-right:.3em; fill:#ff7a1a; }
 .card-art { position:relative; height:0; padding-top:56.25%; overflow:hidden; border-radius:.8em .8em 0 0; background-clip:padding-box; background-color:#1c3a2a; background-size:cover; background-position:center; }
 .card-art:after { content:""; position:absolute; left:0; right:0; bottom:0; height:45%; background:linear-gradient(transparent,rgba(0,0,0,.7)); }
 .card-art[data-sport="篮球"] { background-color:#4a2e1b; }
@@ -232,13 +245,13 @@ video { position:absolute; top:0; right:0; bottom:0; left:0; width:100%; height:
   .support-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-gap:1.2em; gap:1.2em; }
   .support-grid > .support-card { width:auto; margin:0; }
   .card-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-gap:1em; gap:1em; }
-  .card-grid > .match-card { width:100%; margin:0; }
+  .card-grid > .match-card, .card-grid > .tv-channel-card { width:100%; margin:0; }
   .teams { display:grid; grid-template-columns:minmax(0,1fr); grid-gap:.08em; gap:.08em; }
   .team-row { display:grid; grid-template-columns:minmax(0,1fr) auto; }
 }
 @media (max-width:767px) { .card-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .support-grid { grid-template-columns:1fr; } }
 @media (max-width:480px) { .card-grid { grid-template-columns:1fr; } }
 @supports not (display:grid) {
-  @media (max-width:767px) { .card-grid > .match-card { width:calc(50% - 1.05em); } .support-grid > .support-card { width:calc(100% - 1.25em); } }
-  @media (max-width:480px) { .card-grid > .match-card { width:calc(100% - 1.05em); } }
+  @media (max-width:767px) { .card-grid > .match-card, .card-grid > .tv-channel-card { width:calc(50% - 1.05em); } .support-grid > .support-card { width:calc(100% - 1.25em); } }
+  @media (max-width:480px) { .card-grid > .match-card, .card-grid > .tv-channel-card { width:calc(100% - 1.05em); } }
 }

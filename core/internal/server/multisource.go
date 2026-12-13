@@ -91,6 +91,8 @@ func (s *Server) apiV2(w http.ResponseWriter, r *http.Request) {
 		s.xixiStandings(w, r)
 	case r.URL.Path == "/api/v2/categories":
 		s.raketCategories(w, r)
+	case r.URL.Path == "/api/v2/tv/channels":
+		s.tvChannels(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v2/room/"):
 		s.unifiedRoom(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v2/play/"):
@@ -740,6 +742,10 @@ func normalizeKafeiItems(view string, rows []interface{}) []feedItem {
 
 func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v2/room/"), "/")
+	if len(parts) == 2 && parts[0] == "tv" {
+		s.tvRoom(w, r, parts[1])
+		return
+	}
 	if len(parts) == 2 && parts[0] == "raket" {
 		s.raketRoom(w, r, parts[1])
 		return
@@ -800,6 +806,10 @@ func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolvePlayback(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v2/play/"), "/")
+	if len(parts) == 3 && parts[0] == "tv" && parts[1] == "live" {
+		s.tvPlay(w, r, parts[2])
+		return
+	}
 	if len(parts) == 3 && parts[0] == "raket" && parts[1] == "live" {
 		s.raketPlay(w, r, parts[2])
 		return

@@ -1,0 +1,52 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+
+function harness() {
+  const requests = [], restored = [];
+  const content = { innerHTML: '', querySelectorAll() { return []; } };
+  const element = { addEventListener() {}, querySelectorAll() { return []; } };
+  const document = {
+    documentElement: { classList: { add() {} } },
+    getElementById(id) { return id === 'page-content' ? content : element; },
+    querySelector() { return element; },
+    querySelectorAll() { return []; },
+    addEventListener() {}
+  };
+  const window = { addEventListener() {} };
+  const source = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8').replace(/\}\(\)\);\s*$/, `
+    api = function (path, done) { requests.push({path:path, done:done}); };
+    renderState = function () {};
+    setConnection = function (value) { window.connection = value; };
+    restoreFeedFocus = function (focus) { restored.push(focus); };
+    window.testPage = { load:loadTVChannels, card:tvChannelCard, pages:pages, state:state };
+  }());`);
+  vm.runInNewContext(source, { window, document, requests, restored, NodeList: function () {} });
+  return { ...window.testPage, requests, restored, content, window };
+}
+
+test('TV page loads its own channels and restores focus from the sidebar', () => {
+  const h = harness();
+  h.state.request = 1;
+  h.load(1, 'nav-tv');
+  assert.equal(h.requests[0].path, '/api/v2/tv/channels');
+  h.requests[0].done(null, { data: { channels: [
+    { id: 'cctv5', number: '5', name: 'CCTV-5 体育' },
+    { id: 'cctv5plus', number: '5+', name: 'CCTV-5+ 体育赛事' }
+  ] } });
+  assert.match(h.content.innerHTML, /央视直播/);
+  assert.match(h.content.innerHTML, /CCTV-5 体育/);
+  assert.match(h.content.innerHTML, /CCTV-5\+ 体育赛事/);
+  assert.deepEqual(h.restored, ['nav-tv']);
+  assert.equal(h.window.connection, true);
+});
+
+test('TV channel card escapes names and routes into the shared player', () => {
+  const html = harness().card({ id: 'cctv5', number: '5', name: '<script>bad</script>' });
+  assert.match(html, /data-source="tv"/);
+  assert.match(html, /data-room="cctv5"/);
+  assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /<script>/);
+});

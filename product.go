@@ -15,7 +15,7 @@ type Config struct {
 }
 
 func Load() Config {
-	return Config{ProductID: "sports-live-tv", DisplayName: "球赛直播", ApplicationID: "cc.kafeizhibo.tv", VersionName: "0.1.22", VersionCode: 23, Upstream: envOr("KAFEI_UPSTREAM", "https://kafeizhibo.cc"), XixiUpstream: envOr("XIXI_UPSTREAM", "https://www.xixizb.com"), RaketUpstream: envOr("RAKET_UPSTREAM", "https://rakettv.win"), UpdateManifest: envOr("UPDATE_MANIFEST_URL", "https://github.com/aston314/kafeizhibo-tv/releases/latest/download/update.json")}
+	return Config{ProductID: "sports-live-tv", DisplayName: "球赛直播", ApplicationID: "cc.kafeizhibo.tv", VersionName: "0.1.25", VersionCode: 26, Upstream: envOr("KAFEI_UPSTREAM", "https://kafeizhibo.cc"), XixiUpstream: envOr("XIXI_UPSTREAM", "https://www.xixizb.com"), RaketUpstream: envOr("RAKET_UPSTREAM", "https://rakettv.win"), UpdateManifest: envOr("UPDATE_MANIFEST_URL", "https://github.com/aston314/kafeizhibo-tv/releases/latest/download/update.json")}
 }
 
 func envOr(key, fallback string) string {
