@@ -8,7 +8,8 @@ const { test } = require('node:test');
 function harness() {
   const listeners = {}, requests = [], focused = [];
   const retry = { addEventListener(type, handler) { this[type] = handler; } };
-  const content = { innerHTML: '', querySelectorAll() { return []; }, querySelector() { return retry; } };
+  const firstStandingRow = { focused: false, parentElement: null, focus() { this.focused = true; } };
+  const content = { innerHTML: '', querySelectorAll() { return []; }, querySelector(selector) { return selector === '.standing-row' ? firstStandingRow : retry; } };
   const element = { addEventListener() {}, querySelectorAll() { return []; } };
   const document = {
     documentElement: { classList: { add() {} } },
@@ -28,7 +29,7 @@ function harness() {
     window.testPage = { markup: standingsMarkup, load: loadStandings, render: renderStandingsPage, state: state };
   }());`);
   vm.runInNewContext(source, { document, window, NodeList: function () {}, requests, focused });
-  return { ...window.testPage, requests, focused, content, retry, window, focus(id) {
+  return { ...window.testPage, requests, focused, content, retry, firstStandingRow, window, focus(id) {
     listeners.focusin({ target: { getAttribute() { return id; } } });
   } };
 }
@@ -56,7 +57,10 @@ test('NBA keeps East/West rankings separate and formats fractional percentages a
   assert.match(html, /76\.2%<\/td><td>-<\/td>/);
   assert.match(html, /80\.0%<\/td><td>-<\/td>/);
   assert.match(html, /0\.0%<\/td><td>0<\/td>/);
-  assert.match(html, /<th>近况<\/th>/);
+  assert.match(html, /<th scope="col">近况<\/th>/);
+  assert.match(html, /class="standings-table is-basketball"/);
+  assert.equal((html.match(/<col style="width:\d+%">/g) || []).length, 7);
+  assert.equal([...html.matchAll(/<col style="width:(\d+)%">/g)].reduce((sum, col) => sum + Number(col[1]), 0), 100);
 });
 
 test('football keeps nine columns and zero scores, with upstream strings escaped', () => {
@@ -64,11 +68,20 @@ test('football keeps nine columns and zero scores, with upstream strings escaped
     { rank: 1, team: '<img onerror="bad">', wins: 0, goalsFor: 0, goalsAgainst: 1, points: 0 }
   ] } });
   assert.equal((html.match(/<thead>.*?<\/thead>/)[0].match(/<th[ >]/g) || []).length, 9);
-  assert.match(html, /<td>0\/1<\/td><td>-1<\/td>/);
+  assert.match(html, /class="standing-goals">0\/1<\/td><td>-1<\/td>/);
   assert.match(html, /standing-points">0<\/td>/);
   assert.match(html, /&lt;img onerror=&quot;bad&quot;&gt;/);
   assert.ok(!html.includes('<script>'));
   assert.ok(!html.includes('standing-group-row'));
+  assert.match(html, /class="standing-goals">0\/1<\/td>/);
+  assert.match(html, /role="region" aria-label="&lt;script&gt;球队列表"/);
+});
+
+test('fresh standings entry focuses the first team row after loading', () => {
+  const h = harness();
+  h.load('nba');
+  h.requests[0].callback(null, { data: nba() });
+  assert.equal(h.firstStandingRow.focused, true);
 });
 
 test('selected NBA league and return target survive reopening the page', () => {
@@ -106,5 +119,5 @@ test('failed NBA request retries NBA and an error cannot steal focus from the si
   h.retry.click();
   assert.equal(h.requests[1].params.leagueSlug, 'nba');
   h.requests[1].callback(null, { data: nba() });
-  assert.equal(h.focused.at(-1), 'standing-nba');
+  assert.equal(h.firstStandingRow.focused, true);
 });
