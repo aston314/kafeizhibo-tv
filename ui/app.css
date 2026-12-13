@@ -192,7 +192,7 @@ html.native-playback-active, html.native-playback-active body { background:trans
 html.native-playback-active .app-shell { visibility:hidden; }
 html.native-playback-active .room-layer, html.native-playback-active .player-area, html.native-playback-active .video-wrap { background:transparent; }
 html.native-playback-active .player-surface { visibility:hidden !important; }
-html.room-open .app-shell { visibility:hidden; }
+html.room-open .app-shell { display:none; }
 .room-panel { width:100%; height:100%; }
 .room-layer:-webkit-full-screen { width:100vw; height:100vh; background:#000; }
 .room-layer:fullscreen { width:100vw; height:100vh; background:#000; }
