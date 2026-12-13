@@ -43,7 +43,7 @@ final class StartupView extends LinearLayout {
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setFocusable(false);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        logoBlock.addView(logo, new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER));
+        logoBlock.addView(logo, new FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER));
 
         ringRotation = new RotateAnimation(0, 360, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f);
         ringRotation.setDuration(1100);

@@ -7,10 +7,18 @@ const { test } = require('node:test');
 function harness() {
   const requests = [], resolved = [], loaded = [];
   const row = { innerHTML: 'old', contains() { return false; }, querySelectorAll() { return []; } };
-  const element = { addEventListener() {}, querySelectorAll() { return []; }, querySelector() { return row; } };
-  const document = { documentElement: { classList: { add() {} } }, getElementById() { return element; },
+  const element = { classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, querySelectorAll() { return []; }, querySelector() { return row; } };
+  const resolution = { hidden: true, textContent: '', attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } };
+  const videoRef = { value: null };
+  const videoParent = { replaceChild(next) { videoRef.value = next; next.parentNode = videoParent; } };
+  function makeVideo() {
+    return { parentNode: videoParent, paused: true, removed: [], pause() { this.paused = true; }, removeAttribute(name) { this.removed.push(name); }, load() {}, cloneNode() { return makeVideo(); } };
+  }
+  videoRef.value = makeVideo();
+  const document = { documentElement: { classList: { add() {}, toggle() {} } }, getElementById(id) { return id === 'room-video' ? videoRef.value : id === 'player-resolution' ? resolution : element; },
     querySelector() { return element; }, querySelectorAll() { return []; }, addEventListener() {} };
-  const window = { addEventListener() {} };
+  const nativeClosed = [];
+  const window = { addEventListener() {}, KafeiTVPlayer: { close() {}, clearForSwitch(session) { nativeClosed.push(session); } } };
   const source = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8').replace(/\}\(\)\);\s*$/, `
     get = function (path, params, done) { requests.push({path:path,params:params,done:done}); return {abort:function(){}}; };
     api = function (path, done) { requests.push({path:path,done:done}); };
@@ -18,9 +26,11 @@ function harness() {
     showSignalPanel = function () {}; setVideoPlaceholder = function () {};
     selectResolvedSignal = function (index, signals, url) { resolved.push({index:index,url:url}); };
     window.testPage = { state:state, categories:currentCategories, markup:renderCategories,
-      discover:loadRaketCategories, bind:bindFilterButtons, select:selectSignal, card:matchCard };
+      discover:loadRaketCategories, bind:bindFilterButtons, select:selectSignal, card:matchCard, watchLogos:watchTeamLogos,
+      section:section, empty:emptyState, handleNativePlaybackEvent:handleNativePlaybackEvent,
+      video:function () { return videoRef.value; }, nativeClosed:nativeClosed, resolution:resolution };
   }());`);
-  vm.runInNewContext(source, { window, document, requests, resolved, loaded, NodeList: function () {} });
+  vm.runInNewContext(source, { window, document, requests, resolved, loaded, nativeClosed, videoRef, resolution, NodeList: function () {} });
   return { ...window.testPage, row, requests, resolved, loaded };
 }
 
@@ -59,6 +69,129 @@ test('single event cards show their title without a fabricated opponent and pres
   const html = harness().card({ id: 'event-1', source: 'raket', title: 'Day 4 <Final>', event: true,
     sport_type: 'so-other', match_date: 1796202000000, status: 'live' }, 'live');
   assert.ok(html.includes('event-title">Day 4 &lt;Final&gt;'));
-  assert.ok(!html.includes('客队'));
+  assert.ok(html.includes('event-art-mark" aria-hidden="true">其他体育</span>'));
+  assert.doesNotMatch(html, /主队|客队|<span class="score">/);
   assert.ok(html.includes('data-api-sport="so-other"')); assert.ok(html.includes('data-api-date="1796202000000"'));
+});
+
+test('team cards share generated diagonal artwork and place available logos above the team rows', () => {
+  const item = { id: 'sample-match', source: 'kafei', title: '联赛 主队 vs 客队', league_name: '联赛',
+    sport: '足球', home_team: '主队', away_team: '客队', home_team_logo: '/home.png',
+    away_team_logo: '/away.png', home_score: 0, away_score: 2, status: 'live',
+    start_time: '2026-12-13T10:00:00Z', cover: 'https://images.example/old-poster.jpg' };
+  const h = harness();
+  const html = h.card(item, 'live');
+  const artStart = html.indexOf('<div class="card-art"');
+  const infoStart = html.indexOf('<div class="card-info"');
+  const art = html.slice(artStart, infoStart);
+  const info = html.slice(infoStart);
+  assert.match(art, /data-palette="[0-7]"/);
+  assert.match(art, /art-emblem-home"><img class="art-team-logo" src="https:\/\/kafeizhibo\.cc\/home\.png"/);
+  assert.match(art, /art-emblem-away"><img class="art-team-logo" src="https:\/\/kafeizhibo\.cc\/away\.png"/);
+  assert.doesNotMatch(art, /old-poster\.jpg/);
+  assert.match(info, /team-name-text">主队/); assert.match(info, /team-name-text">客队/);
+  assert.match(info, /<span class="score">0<\/span>/); assert.match(info, /<span class="score">2<\/span>/);
+  assert.doesNotMatch(info, /<img|home\.png|away\.png/);
+  assert.equal(html, h.card(item, 'live'));
+});
+
+test('empty feed lists show a centered sports icon and a specific empty message', () => {
+  const h = harness();
+  const html = h.section('正在直播', [], 'live');
+  assert.match(html, /class="empty-state"/);
+  assert.match(html, /class="empty-state-icon" viewBox="0 0 96 96"/);
+  assert.match(html, /暂无内容/);
+  assert.match(html, /当前没有正在直播的赛事/);
+  assert.doesNotMatch(html, /section-head|card-grid/);
+  assert.match(h.empty('暂无频道', '当前没有可用频道。', false, true), /data-action="retry"/);
+});
+
+test('source-specific logos and incomplete records render without invented values', () => {
+  const h = harness();
+  const xixi = h.card({ id: 'xixi-match', source: 'xixi', home_team: '甲', away_team: '乙',
+    home_team_logo: 'https://img.xixi.example/a.png', away_team_logo: 'https://img.xixi.example/b.png',
+    status: 'upcoming', start_time: '2026-12-13T10:00:00Z' }, 'match');
+  assert.match(xixi, /https:\/\/img\.xixi\.example\/a\.png/);
+  assert.match(xixi, /即将开始/);
+  assert.doesNotMatch(xixi, /<span class="score">/);
+
+  const raket = h.card({ id: 'raket-match', source: 'raket', home_team: 'Home', away_team: 'Away',
+    home_team_logo: 'https://img.raket.example/a.png', away_team_logo: '/b.png', status: 'live' }, 'live');
+  assert.match(raket, /https:\/\/img\.raket\.example\/a\.png/);
+  assert.match(raket, /https:\/\/rakettv\.win\/b\.png/);
+  assert.doesNotMatch(raket, /<span class="score">|card-caption|art-meta/);
+
+  const sparse = h.card({ id: 'sparse', source: 'xixi', status: 'unknown' }, 'live');
+  assert.doesNotMatch(sparse, /主队|客队|即将开始|直播中|已结束|undefined|<span class="score">|card-caption/);
+});
+
+test('team emblem rings appear together with decoded logos and disappear on image failure', async () => {
+  const h = harness();
+  const listeners = {};
+  const classes = new Set();
+  const emblem = { style: { display: '' }, classList: { add(name) { classes.add(name); }, contains(name) { return classes.has(name); } } };
+  let decodeLogo;
+  const image = { complete: false, naturalWidth: 0, style: {}, parentNode: emblem,
+    addEventListener(name, callback) { listeners[name] = callback; },
+    decode() { return new Promise(resolve => { decodeLogo = resolve; }); } };
+  h.watchLogos({ querySelectorAll() { return [image]; } });
+  assert.equal(classes.has('is-loaded'), false);
+  image.naturalWidth = 48; listeners.load();
+  assert.equal(classes.has('is-loaded'), false);
+  decodeLogo();
+  await Promise.resolve();
+  assert.equal(classes.has('is-loaded'), true);
+
+  const brokenEmblemClasses = new Set();
+  const brokenEmblem = { style: { display: '' }, classList: { add(name) { brokenEmblemClasses.add(name); }, contains(name) { return name === 'art-emblem'; } } };
+  const brokenListeners = {};
+  const brokenImage = { complete: false, naturalWidth: 0, style: {}, parentNode: brokenEmblem,
+    addEventListener(name, callback) { brokenListeners[name] = callback; } };
+  h.watchLogos({ querySelectorAll() { return [brokenImage]; } });
+  brokenListeners.error();
+  assert.equal(brokenEmblem.style.display, 'none');
+});
+
+test('source filters omit all sources and match cards keep routing data without a source badge', () => {
+  const h = harness();
+  const filters = h.markup();
+  assert.doesNotMatch(filters, /全部来源|data-source="all"/);
+  assert.doesNotMatch(filters, /filter-group-label|>来源<|>分类</);
+  assert.match(filters, /data-filter="category" data-category="all"/);
+  assert.match(filters, /data-source="kafei"/); assert.match(filters, /data-source="xixi"/); assert.match(filters, /data-source="raket"/);
+  const html = h.card({ id: 'match-1', source: 'xixi', source_label: '西西直播', home_team: '主队', away_team: '客队' }, 'live');
+  assert.match(html, /data-source="xixi"/);
+  assert.doesNotMatch(html, /card-source|西西直播/);
+});
+
+test('switching a signal clears the old native and web video before resolving the new URL', () => {
+  const h = harness();
+  const signals = [{ resolve: '/new-stream' }];
+  const oldVideo = h.video();
+  h.resolution.hidden = false;
+  h.resolution.textContent = '1920 × 1080';
+  let hlsDestroyed = 0;
+  h.state.hls = { destroy() { hlsDestroyed += 1; } };
+  h.state.room = { native: true, playing: true, signals: signals };
+  h.select(0, signals);
+  assert.equal(h.state.room.native, false);
+  assert.equal(h.state.room.playing, false);
+  assert.equal(h.nativeClosed.length, 1);
+  assert.notEqual(h.video(), oldVideo);
+  assert.deepEqual(oldVideo.removed, ['src']);
+  assert.equal(hlsDestroyed, 1);
+  assert.equal(h.resolution.hidden, true);
+  assert.equal(h.resolution.textContent, '');
+  assert.equal(h.requests[0].path, '/new-stream');
+});
+
+test('native player reports the active video resolution and ignores stale sessions', () => {
+  const h = harness();
+  h.state.room = { native: true, nativeSession: 12 };
+  h.handleNativePlaybackEvent('video-size', '1920x1080', 11);
+  assert.equal(h.resolution.hidden, true);
+  h.handleNativePlaybackEvent('video-size', '1920x1080', 12);
+  assert.equal(h.resolution.hidden, false);
+  assert.equal(h.resolution.textContent, '1920 × 1080');
+  assert.equal(h.resolution.attributes['aria-label'], '视频分辨率 1920×1080');
 });

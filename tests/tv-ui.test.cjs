@@ -21,7 +21,8 @@ function harness() {
     renderState = function () {};
     setConnection = function (value) { window.connection = value; };
     restoreFeedFocus = function (focus) { restored.push(focus); };
-    window.testPage = { load:loadTVChannels, card:tvChannelCard, pages:pages, state:state };
+    loadPage = function (focus) { restored.push(focus); };
+    window.testPage = { load:loadTVChannels, card:tvChannelCard, pages:pages, state:state, restore:window.KafeiTVRestoreState };
   }());`);
   vm.runInNewContext(source, { window, document, requests, restored, NodeList: function () {} });
   return { ...window.testPage, requests, restored, content, window };
@@ -49,4 +50,16 @@ test('TV channel card escapes names and routes into the shared player', () => {
   assert.match(html, /data-room="cctv5"/);
   assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(html, /观看直播|tv-channel-action|tv-channel-badge|tv-channel-network|电视直播<\/span>|中央广播电视总台/);
+});
+
+test('TV sidebar route is available and restores its saved page and focus', () => {
+  const h = harness();
+  const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
+  assert.match(html, /class="nav-item"[^>]*data-page="tv"[^>]*data-focus="nav-tv"/);
+  assert.equal(Object.prototype.hasOwnProperty.call(h.pages, 'tv'), true);
+  h.restore({ page: 'tv', focused: 'nav-tv' });
+  assert.equal(h.state.page, 'tv');
+  assert.equal(h.state.focused, 'nav-tv');
+  assert.deepEqual(h.restored, ['nav-tv']);
 });

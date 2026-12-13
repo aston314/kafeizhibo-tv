@@ -8,10 +8,12 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.widget.FrameLayout;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -22,11 +24,12 @@ import androidx.media3.ui.PlayerView;
 /** Native HLS playback surface used by the Android shell. The WebView remains the control layer. */
 @UnstableApi
 final class NativePlayerController {
-    interface Listener { void onPlaybackEvent(String event, String detail); }
+    interface Listener { void onPlaybackEvent(String event, String detail, int session); }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PlayerView playerView;
     private final Listener listener;
+    private final AtomicInteger activeSession = new AtomicInteger();
     private ExoPlayer player;
 
     NativePlayerController(Context context, FrameLayout root, Listener listener) {
@@ -36,10 +39,10 @@ final class NativePlayerController {
         playerView.setUseController(false);
         playerView.setFocusable(false);
         playerView.setFocusableInTouchMode(false);
-        playerView.setBackgroundColor(Color.TRANSPARENT);
+        playerView.setBackgroundColor(Color.BLACK);
         playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
-        playerView.setShutterBackgroundColor(Color.TRANSPARENT);
-        playerView.setKeepContentOnPlayerReset(true);
+        playerView.setShutterBackgroundColor(Color.BLACK);
+        playerView.setKeepContentOnPlayerReset(false);
         playerView.setVisibility(View.GONE);
         root.addView(playerView, 0, new FrameLayout.LayoutParams(-1, -1));
     }
@@ -56,9 +59,10 @@ final class NativePlayerController {
         main.post(new Runnable() { @Override public void run() { release(); }});
     }
 
-    private void open(final String url) {
+    private void open(final String url, final int session) {
+        if (activeSession.get() != session) return;
         if (url == null || url.length() == 0) {
-            emit("error", "empty playback URL");
+            emit("error", "empty playback URL", session);
             return;
         }
         release();
@@ -73,28 +77,35 @@ final class NativePlayerController {
                 .createMediaSource(MediaItem.fromUri(url));
         nextPlayer.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
-                if (player != nextPlayer) return;
-                if (state == Player.STATE_BUFFERING) emit("buffering", "");
-                else if (state == Player.STATE_ENDED) emit("ended", "");
+                if (player != nextPlayer || activeSession.get() != session) return;
+                if (state == Player.STATE_BUFFERING) emit("buffering", "", session);
+                else if (state == Player.STATE_ENDED) emit("ended", "", session);
             }
 
             @Override public void onIsPlayingChanged(boolean isPlaying) {
-                if (player != nextPlayer) return;
-                if (isPlaying) emit("playing", "");
-                else if (nextPlayer.getPlaybackState() == Player.STATE_READY) emit("paused", "");
+                if (player != nextPlayer || activeSession.get() != session) return;
+                if (isPlaying) emit("playing", "", session);
+                else if (nextPlayer.getPlaybackState() == Player.STATE_READY) emit("paused", "", session);
             }
 
             @Override public void onPlayerError(PlaybackException error) {
-                if (player != nextPlayer) return;
+                if (player != nextPlayer || activeSession.get() != session) return;
                 playerView.setVisibility(View.GONE);
-                emit("error", error == null ? "native playback error" : error.getMessage());
+                emit("error", error == null ? "native playback error" : error.getMessage(), session);
             }
 
             @Override public void onRenderedFirstFrame() {
-                if (player == nextPlayer) emit("first-frame", "");
+                if (player == nextPlayer && activeSession.get() == session) emit("first-frame", "", session);
+            }
+
+            @Override public void onVideoSizeChanged(VideoSize videoSize) {
+                if (player != nextPlayer || activeSession.get() != session || videoSize == null) return;
+                int width = videoSize.width;
+                int height = videoSize.height;
+                if (width > 0 && height > 0) emit("video-size", width + "x" + height, session);
             }
         });
-        emit("buffering", "");
+        emit("buffering", "", session);
         nextPlayer.setMediaSource(mediaSource);
         nextPlayer.prepare();
         nextPlayer.play();
@@ -106,7 +117,19 @@ final class NativePlayerController {
         else player.play();
     }
 
-    void close() { main.post(new Runnable() { @Override public void run() { release(); }}); }
+    void close() {
+        final int session = activeSession.incrementAndGet();
+        main.post(new Runnable() { @Override public void run() {
+            if (activeSession.get() == session) release();
+        }});
+    }
+
+    private void close(final int session) {
+        activeSession.set(session);
+        main.post(new Runnable() { @Override public void run() {
+            if (activeSession.get() == session) release();
+        }});
+    }
 
     private void release() {
         if (player != null) {
@@ -117,13 +140,16 @@ final class NativePlayerController {
         playerView.setVisibility(View.GONE);
     }
 
-    private void emit(String event, String detail) {
-        if (listener != null) listener.onPlaybackEvent(event, detail == null ? "" : detail);
+    private void emit(String event, String detail, int session) {
+        if (listener != null && activeSession.get() == session) listener.onPlaybackEvent(event, detail == null ? "" : detail, session);
     }
 
     final class Bridge {
-        @JavascriptInterface public void open(final String url, String title) {
-            main.post(new Runnable() { @Override public void run() { NativePlayerController.this.open(url); }});
+        @JavascriptInterface public void open(final String url, String title, final int session) {
+            activeSession.set(session);
+            main.post(new Runnable() { @Override public void run() {
+                if (activeSession.get() == session) NativePlayerController.this.open(url, session);
+            }});
         }
         @JavascriptInterface public void toggle() {
             main.post(new Runnable() { @Override public void run() { NativePlayerController.this.toggle(); }});
@@ -131,8 +157,11 @@ final class NativePlayerController {
         @JavascriptInterface public void pause() {
             main.post(new Runnable() { @Override public void run() { NativePlayerController.this.pause(); }});
         }
+        @JavascriptInterface public void clearForSwitch(final int session) {
+            NativePlayerController.this.close(session);
+        }
         @JavascriptInterface public void close() {
-            main.post(new Runnable() { @Override public void run() { NativePlayerController.this.close(); }});
+            NativePlayerController.this.close();
         }
     }
 }

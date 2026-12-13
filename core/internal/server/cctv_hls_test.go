@@ -106,6 +106,12 @@ func TestCCTVMediaRouteProxiesPlaylistAndTransportStream(t *testing.T) {
 	if got := segmentResponse.Header().Get("Content-Type"); got != "video/mp2t" {
 		t.Fatalf("segment content type=%q", got)
 	}
+	if got := segmentResponse.Header().Get("X-CCTV-Video-PID"); got != "256" {
+		t.Fatalf("video PID diagnostic=%q", got)
+	}
+	if got := segmentResponse.Header().Get("X-CCTV-Mode"); got != "-1" {
+		t.Fatalf("mode diagnostic=%q", got)
+	}
 	if got := segmentResponse.Body.Bytes(); len(got) != cctvTSPacketSize || got[0] != 0x47 {
 		t.Fatalf("unexpected proxied transport stream: %d bytes", len(got))
 	}

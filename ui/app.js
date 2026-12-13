@@ -2,7 +2,7 @@
   'use strict';
   if (!NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
   var categories = [{ id: 'all', label: '全部' }, { id: 'hot', label: '热门' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '3', label: '网球' }, { id: '19', label: '台球' }];
-  var sources = [{ id: 'all', label: '全部来源' }, { id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }, { id: 'raket', label: 'Raket TV' }];
+  var sources = [{ id: 'kafei', label: '咖啡直播' }, { id: 'xixi', label: '西西直播' }, { id: 'raket', label: 'Raket TV' }];
   var feedSources = ['kafei', 'xixi', 'raket'];
   var raketCategories = [{ id: 'all', label: '全部' }, { id: '1', label: '足球' }, { id: '2', label: '篮球' }, { id: '6', label: '板球' }, { id: 'so-motogp', label: '摩托车赛' }, { id: 'so-f1', label: 'F1赛车' }];
   var raketCategoriesReady = false;
@@ -24,6 +24,7 @@
   var nativeUpdateTimer = null;
   var frameRevealTimer = null;
   var frameRevealToken = 0;
+  var playbackSessionSequence = 0;
   var activeFeedRequest = null;
   var activeMoreRequest = null;
   var activeAllPager = null;
@@ -84,9 +85,24 @@
   function setNativePlaybackActive(active) {
     document.documentElement.classList.toggle('native-playback-active', !!active);
   }
-  function handleNativePlaybackEvent(event, detail) {
-    if (!state.room || !state.room.native) return;
-    if (event === 'buffering') {
+  function updatePlayerResolution(width, height) {
+    var badge = document.getElementById('player-resolution'); if (!badge) return;
+    width = Number(width); height = Number(height);
+    if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) {
+      badge.hidden = true;
+      badge.textContent = '';
+      return;
+    }
+    badge.textContent = width + ' × ' + height;
+    badge.setAttribute('aria-label', '视频分辨率 ' + width + '×' + height);
+    badge.hidden = false;
+  }
+  function handleNativePlaybackEvent(event, detail, session) {
+    if (!state.room || !state.room.native || (session != null && state.room.nativeSession !== Number(session))) return;
+    if (event === 'video-size') {
+      var dimensions = String(detail || '').match(/^(\d+)x(\d+)$/);
+      updatePlayerResolution(dimensions ? dimensions[1] : 0, dimensions ? dimensions[2] : 0);
+    } else if (event === 'buffering') {
       state.room.playing = false;
       layer.classList.add('is-buffering');
       setVideoPlaceholder('正在缓冲…', true);
@@ -170,16 +186,24 @@
   function sourceLabel(source) { return source === 'xixi' ? '西西直播' : source === 'raket' ? 'Raket TV' : '咖啡直播'; }
   function imageURL(value, source) { if (!value) return ''; if (/^https?:\/\//i.test(value)) return value; var base = source === 'xixi' ? 'https://www.xixizb.com' : source === 'raket' ? 'https://rakettv.win' : 'https://kafeizhibo.cc'; return base + (value.charAt(0) === '/' ? value : '/' + value); }
   function text(item, key, fallback) { return item && item[key] != null ? item[key] : fallback || ''; }
-  function homeTeam(item) { return text(item, 'home_team', item.homeTeam && item.homeTeam.name || '主队'); }
-  function awayTeam(item) { return item.event ? '' : text(item, 'away_team', item.awayTeam && item.awayTeam.name || '客队'); }
+  function homeTeam(item) {
+    var value = item && item.home_team != null ? item.home_team : item && item.homeTeam && item.homeTeam.name;
+    return String(value == null ? '' : value).trim();
+  }
+  function awayTeam(item) {
+    if (item && item.event) return '';
+    var value = item && item.away_team != null ? item.away_team : item && item.awayTeam && item.awayTeam.name;
+    return String(value == null ? '' : value).trim();
+  }
   function teamLogo(item, side, source) {
     var details = item.match_info || item.matchInfo || item.match || item.schedule || {};
     var value = item[side + '_team_logo'] || item[side + 'TeamLogo'] || item[side + 'Logo'] || details[side + '_team_logo'] || details[side + 'Logo'];
     return imageURL(value, source);
   }
-  function teamRow(name, logo, score) {
-    var image = logo ? '<img class="team-logo" src="' + escapeHTML(logo) + '" alt="" aria-hidden="true" loading="lazy">' : '';
-    return '<div class="team-row"><span class="team-name">' + image + '<span class="team-name-text">' + escapeHTML(name) + '</span></span><span class="score">' + escapeHTML(score) + '</span></div>';
+  function teamRow(name, score) {
+    if (!name) return '';
+    var scoreText = score == null || String(score).trim() === '' ? '' : '<span class="score">' + escapeHTML(score) + '</span>';
+    return '<div class="team-row"><span class="team-name"><span class="team-name-text">' + escapeHTML(name) + '</span></span>' + scoreText + '</div>';
   }
   function formatLocalMatchTime(value) {
     if (!value) return '';
@@ -193,7 +217,41 @@
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
   }
   function watchTeamLogos(root) {
-    root.querySelectorAll('.team-logo').forEach(function (image) { image.addEventListener('error', function () { image.style.display = 'none'; }); });
+    root.querySelectorAll('.art-team-logo, .team-logo').forEach(function (image) {
+      var emblem = image.parentNode;
+      function revealOnNextPaint() {
+        function reveal() {
+          if (image.naturalWidth > 0 && emblem && emblem.classList) emblem.classList.add('is-loaded');
+        }
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(reveal);
+        else if (typeof window.setTimeout === 'function') window.setTimeout(reveal, 0);
+        else reveal();
+      }
+      function showLoadedLogo() {
+        if (image.naturalWidth <= 0 || !emblem || !emblem.classList) return;
+        if (typeof image.decode === 'function') {
+          try {
+            var decoded = image.decode();
+            if (decoded && typeof decoded.then === 'function') {
+              decoded.then(revealOnNextPaint, function () {
+                if (emblem.classList.contains('art-emblem')) emblem.style.display = 'none';
+              });
+              return;
+            }
+          } catch (ignore) {}
+        }
+        revealOnNextPaint();
+      }
+      image.addEventListener('error', function () {
+        if (emblem && emblem.classList && emblem.classList.contains('art-emblem')) emblem.style.display = 'none';
+        else image.style.display = 'none';
+      });
+      image.addEventListener('load', showLoadedLogo);
+      if (image.complete) {
+        if (image.naturalWidth > 0) showLoadedLogo();
+        else if (emblem && emblem.classList && emblem.classList.contains('art-emblem')) emblem.style.display = 'none';
+      }
+    });
   }
   function normalizeMatchTitle(value) { return String(value == null ? '' : value).replace(/\s+vs\s+/gi, ' VS '); }
   function cardsFor(page, category, pageNumber, done, cursor, source) {
@@ -205,7 +263,21 @@
       done(null, { items: Array.isArray(data.items) ? data.items : [], total: data.total == null ? null : Number(data.total), hasMore: !!data.hasMore, nextCursor: data.nextCursor || '', sources: result.sources || {} });
     } });
   }
-  function renderState(title, message, retry, retryAction, focusRetry) { content.innerHTML = '<div class="state-panel">' + (title === '正在加载' ? '<div class="state-spinner" role="progressbar" aria-label="正在加载"></div>' : '') + '<div class="state-title">' + escapeHTML(title) + '</div><div>' + escapeHTML(message) + '</div>' + (retry ? '<button class="retry-button focusable" data-action="retry" data-focus="retry">重试</button>' : '') + '</div>'; if (retry) { var button = content.querySelector('[data-action="retry"]'); button.addEventListener('click', retryAction || function () { loadPage(); }); if (focusRetry !== false) focusById('retry'); } }
+  function emptyState(title, message, compact, retry) {
+    return '<div class="empty-state' + (compact ? ' compact-empty-state' : '') + '" role="status">' +
+      '<svg class="empty-state-icon" viewBox="0 0 96 96" aria-hidden="true" focusable="false">' +
+      '<circle cx="48" cy="48" r="36" fill="none" stroke="currentColor" stroke-width="3.5"/>' +
+      '<path d="M48 31 62 41 57 57H39L34 41Z" fill="rgba(255,122,26,.14)" stroke="currentColor" stroke-width="3"/>' +
+      '<path d="M48 31V12M62 41 83 36M57 57 70 78M39 57 26 78M34 41 13 36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '</svg><div class="state-title">' + escapeHTML(title) + '</div>' +
+      (message ? '<div class="empty-state-message">' + escapeHTML(message) + '</div>' : '') +
+      (retry ? '<button class="retry-button focusable" data-action="retry" data-focus="retry">重试</button>' : '') + '</div>';
+  }
+  function renderState(title, message, retry, retryAction, focusRetry) {
+    if (String(title).indexOf('暂无') === 0) content.innerHTML = emptyState(title, message, false, retry);
+    else content.innerHTML = '<div class="state-panel">' + (title === '正在加载' ? '<div class="state-spinner" role="progressbar" aria-label="正在加载"></div>' : '') + '<div class="state-title">' + escapeHTML(title) + '</div><div>' + escapeHTML(message) + '</div>' + (retry ? '<button class="retry-button focusable" data-action="retry" data-focus="retry">重试</button>' : '') + '</div>';
+    if (retry) { var button = content.querySelector('[data-action="retry"]'); button.addEventListener('click', retryAction || function () { loadPage(); }); if (focusRetry !== false) focusById('retry'); }
+  }
   function renderCoreError(message) {
     var automatic = window.KafeiTVApp && typeof window.KafeiTVApp.recoverCore === 'function';
     content.innerHTML = '<div class="state-panel">' + (automatic ? '<div class="state-spinner" role="progressbar" aria-label="正在重新连接"></div>' : '') + '<div class="state-title">连接中断</div><div>' + escapeHTML(automatic ? '正在重新连接…' : message || '请按确认重新连接。') + '</div><button class="retry-button focusable" data-action="core-retry" data-focus="core-retry">重新连接</button></div>';
@@ -225,7 +297,7 @@
   }
   function currentCategories() { return state.source === 'raket' ? raketCategories : categories; }
   function categoryButtons() { return currentCategories().map(function (c) { return '<button class="category-chip filter-chip focusable ' + (state.category === c.id ? 'is-selected' : '') + '" data-filter="category" data-category="' + escapeHTML(c.id) + '" data-focus="cat-' + escapeHTML(c.id) + '">' + escapeHTML(c.label) + '</button>'; }).join(''); }
-  function renderCategories() { return '<div class="filter-groups"><div class="category-row source-row" role="group" aria-label="直播来源">' + sources.map(function (source) { return '<button class="category-chip filter-chip source-chip focusable ' + (state.source === source.id ? 'is-selected' : '') + '" data-filter="source" data-source="' + source.id + '" data-focus="source-' + source.id + '">' + source.label + '</button>'; }).join('') + '</div><div class="category-row sports-category-row' + (state.source === 'raket' ? ' is-scrollable' : '') + '" role="group" aria-label="赛事分类">' + categoryButtons() + '</div></div>'; }
+  function renderCategories() { return '<div class="filter-groups"><div class="filter-line"><div class="category-row source-row" role="group" aria-label="直播来源">' + sources.map(function (source) { return '<button class="category-chip filter-chip source-chip focusable ' + (state.source === source.id ? 'is-selected' : '') + '" data-filter="source" data-source="' + source.id + '" data-focus="source-' + source.id + '">' + source.label + '</button>'; }).join('') + '</div></div><div class="filter-line"><div class="category-row sports-category-row' + (state.source === 'raket' ? ' is-scrollable' : '') + '" role="group" aria-label="赛事分类">' + categoryButtons() + '</div></div></div>'; }
   function loadRaketCategories() {
     if (state.source !== 'raket' || raketCategoriesReady || raketCategoriesRequest) return;
     raketCategoriesRequest = get('/api/v2/categories', { source: 'raket' }, function (err, response) {
@@ -349,7 +421,7 @@
       }).join('');
       return groupHeading + groupRows;
     }).join('');
-    var table = rows.length ? '<div class="standings-table-wrap" role="region" aria-label="' + escapeHTML((standing.league || '积分榜') + '球队列表') + '"><table class="standings-table' + (basketball ? ' is-basketball' : ' is-football') + '" aria-label="' + escapeHTML((standing.league || '积分榜') + '积分榜') + '"><colgroup>' + columns + '</colgroup><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' : '<div class="state-panel"><div>暂无积分榜数据</div></div>';
+    var table = rows.length ? '<div class="standings-table-wrap" role="region" aria-label="' + escapeHTML((standing.league || '积分榜') + '球队列表') + '"><table class="standings-table' + (basketball ? ' is-basketball' : ' is-football') + '" aria-label="' + escapeHTML((standing.league || '积分榜') + '积分榜') + '"><colgroup>' + columns + '</colgroup><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' : emptyState('暂无积分榜数据', '当前赛季暂无可用数据', true, false);
     return '<section class="standings-page" aria-labelledby="standings-title"><div class="standings-heading"><div><h2 id="standings-title">' + escapeHTML(standing.league || '积分榜') + '</h2><p>' + escapeHTML(standing.season || '') + (standing.sport ? ' · ' + escapeHTML(standing.sport) : '') + '</p></div><span>西西直播</span></div>' + tabsHTML + table + '</section>';
   }
   function loadStandings(leagueSlug, restoreFocus) {
@@ -448,23 +520,51 @@
     var source = item.source || 'kafei';
     var room = item.room_id || item.roomId || item.play_id || item.replay_id || item.archor && item.archor.room_id || item.archors && item.archors[0] && item.archors[0].room_id || '';
     var id = item.match_id || item.matchId || item.id || item.archor_id || '';
-    var title = normalizeMatchTitle(item.title || (homeTeam(item) + ' VS ' + awayTeam(item)));
-    var status = item.status || '';
-    var badge = kind === 'replay' ? '录像' : status === 'finished' ? '已结束' : (status === 'live' || status === 'online' || status === '直播中') ? '直播中' : '即将开始';
-    var image = imageURL(item.cover || item.screenshot || item.cover_image || item.match_info && item.match_info.screenshot, source);
+    var home = homeTeam(item);
+    var away = awayTeam(item);
+    var hasMatchup = !item.event && !!home && !!away;
+    var title = normalizeMatchTitle(item.title || (hasMatchup ? home + ' VS ' + away : ''));
+    var status = String(item.status || '');
+    var badge = kind === 'replay' ? '录像' : status === 'finished' ? '已结束' : (status === 'live' || status === 'online' || status === '直播中') ? '直播中' : status === 'upcoming' ? '即将开始' : '';
     var cardId = 'card-' + source + '-' + String(room || id || Math.random()).replace(/[^a-zA-Z0-9_-]/g, '');
     var time = formatLocalMatchTime(item.start_time || item.match_time || item.time || '');
-    var heat = item.heat ? '热度 ' + item.heat : '';
-    var sport = item.sport || ({ '1': '足球', '2': '篮球', '3': '网球', '19': '台球' }[String(item.category || item.type)] || '足球');
-    var artStyle = image ? ' style="background-image:url(\'' + escapeHTML(image) + '\')"' : '';
-    var homeScore = item.home_score == null || status === 'upcoming' ? '' : item.home_score;
-    var awayScore = item.away_score == null || status === 'upcoming' ? '' : item.away_score;
-    var teams = '<div class="teams">' + teamRow(homeTeam(item), teamLogo(item, 'home', source), homeScore) + teamRow(awayTeam(item), teamLogo(item, 'away', source), awayScore) + '</div>';
-    if (item.event) teams = '<div class="teams event-teams"><div class="event-title">' + escapeHTML(item.title || homeTeam(item)) + '</div></div>';
+    var heatValue = item.heat;
+    var heat = heatValue == null || String(heatValue).trim() === '' ? '' : '热度 ' + String(heatValue);
+    var sportNames = { '1': '足球', '2': '篮球', '3': '网球', '19': '台球', 'so-motogp': '摩托车赛', 'so-f1': 'F1赛车', 'so-ufc': '综合格斗', 'so-golf': '高尔夫', 'so-volleyball': '排球', 'so-badminton': '羽毛球', 'so-nfl': '美式橄榄球', 'so-rugby': '英式橄榄球', 'so-darts': '飞镖', 'so-other': '其他体育' };
+    var sport = item.sport || sportNames[String(item.category || item.type || item.sport_type)] || '';
+    var homeLogo = hasMatchup ? teamLogo(item, 'home', source) : '';
+    var awayLogo = hasMatchup ? teamLogo(item, 'away', source) : '';
+    var emblems = homeLogo || awayLogo
+      ? '<div class="art-emblems" aria-hidden="true">' +
+        (homeLogo ? '<span class="art-emblem art-emblem-home"><img class="art-team-logo" src="' + escapeHTML(homeLogo) + '" alt="" loading="lazy"></span>' : '') +
+        (awayLogo ? '<span class="art-emblem art-emblem-away"><img class="art-team-logo" src="' + escapeHTML(awayLogo) + '" alt="" loading="lazy"></span>' : '') +
+        '</div>'
+      : '';
+    var eventTitle = title || (item.event ? home : '') || (!hasMatchup ? home || away : '') || item.league_name || '';
+    var eventMark = !hasMatchup && sport ? '<span class="event-art-mark" aria-hidden="true">' + escapeHTML(sport) + '</span>' : '';
+    var meta = (item.league_name ? '<span class="art-league">' + escapeHTML(item.league_name) + '</span>' : '') +
+      (heat ? '<span class="heat">' + escapeHTML(heat) + '</span>' : '');
+    var metaClass = item.league_name && heat ? 'both' : heat ? 'heat-only' : 'league-only';
+    var metaMarkup = meta ? '<div class="art-meta ' + metaClass + '">' + meta + '</div>' : '';
+    var badgeMarkup = badge ? '<span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + '">' + badge + '</span>' : '';
+    var teams = hasMatchup
+      ? '<div class="teams">' + teamRow(home, status === 'upcoming' ? null : item.home_score) + teamRow(away, status === 'upcoming' ? null : item.away_score) + '</div>'
+      : eventTitle ? '<div class="teams event-teams"><div class="event-title">' + escapeHTML(eventTitle) + '</div></div>' : '';
     var timeLine = time ? '<div class="card-caption"><strong>' + escapeHTML(time) + '</strong></div>' : '';
-    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-api-sport="' + escapeHTML(item.sport_type || '') + '" data-api-date="' + escapeHTML(item.match_date || '') + '" data-kind="' + kind + '" data-title="' + escapeHTML(title) + '" data-team-home="' + escapeHTML(homeTeam(item)) + '" data-team-away="' + escapeHTML(awayTeam(item)) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="card-art" data-sport="' + escapeHTML(sport) + '"' + artStyle + '><span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + '">' + badge + '</span><span class="card-source source-' + escapeHTML(source) + '">' + escapeHTML(item.source_label || sourceLabel(source)) + '</span><div class="art-meta"><span>' + escapeHTML(item.league_name || '') + '</span><span class="heat">' + escapeHTML(heat) + '</span></div></div><div class="card-info">' + teams + timeLine + '</div></button>';
+    var displayTitle = title || eventTitle || item.league_name || sport || '';
+    var paletteKey = String(source) + '|' + String(id || room || displayTitle || sport);
+    var paletteHash = 0;
+    for (var i = 0; i < paletteKey.length; i += 1) paletteHash = (paletteHash * 31 + paletteKey.charCodeAt(i)) & 2147483647;
+    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-api-sport="' + escapeHTML(item.sport_type || '') + '" data-api-date="' + escapeHTML(item.match_date || '') + '" data-kind="' + kind + '" data-title="' + escapeHTML(displayTitle) + '" data-team-home="' + escapeHTML(home) + '" data-team-away="' + escapeHTML(away) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="card-art" data-sport="' + escapeHTML(sport) + '" data-palette="' + (paletteHash % 8) + '">' + badgeMarkup + emblems + eventMark + metaMarkup + '</div><div class="card-info">' + teams + timeLine + '</div></button>';
   }
-  function section(title, items, kind) { if (!items || !items.length) return title ? '<section class="feed-section" data-section-kind="' + kind + '"><div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">暂无内容</span></div><div class="card-grid" data-grid-kind="' + kind + '"></div></section>' : '<div class="state-panel"><div>暂无内容</div></div>'; var head = title ? '<div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">' + items.length + ' 场</span></div>' : ''; return '<section class="feed-section" data-section-kind="' + kind + '">' + head + '<div class="card-grid" data-grid-kind="' + kind + '">' + items.map(function (item) { return matchCard(item, kind); }).join('') + '</div></section>'; }
+  function section(title, items, kind) {
+    if (!items || !items.length) {
+      var message = kind === 'live' ? '当前没有正在直播的赛事' : kind === 'match' ? '当前分类暂无赛程' : '当前分类暂无回放';
+      return emptyState('暂无内容', message, false, false);
+    }
+    var head = title ? '<div class="section-head"><h2 class="section-title">' + title + '</h2><span class="section-note">' + items.length + ' 场</span></div>' : '';
+    return '<section class="feed-section" data-section-kind="' + kind + '">' + head + '<div class="card-grid" data-grid-kind="' + kind + '">' + items.map(function (item) { return matchCard(item, kind); }).join('') + '</div></section>';
+  }
   function loadPage(restore) {
     if (!currentCategories().some(function (c) { return c.id === state.category; })) state.category = 'all';
     var today = new Date(); state.feedDate = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12).getTime();
@@ -532,7 +632,7 @@
     var id = String(channel.id || '');
     var number = String(channel.number || '');
     var name = String(channel.name || id);
-    return '<button class="tv-channel-card focusable" data-focus="tv-card-' + escapeHTML(id) + '" data-source="tv" data-room="' + escapeHTML(id) + '" data-match="' + escapeHTML(id) + '" data-kind="live" data-title="' + escapeHTML(name) + '" aria-label="播放' + escapeHTML(name) + '"><div class="tv-channel-art"><span class="tv-channel-badge">电视直播</span><div class="tv-channel-mark"><span>CCTV</span><strong>' + escapeHTML(number) + '</strong></div><span class="tv-channel-network">中央广播电视总台</span></div><div class="tv-channel-info"><strong>' + escapeHTML(name) + '</strong><span class="tv-channel-action"><svg aria-hidden="true"><use xlink:href="#icon-play"></use></svg>观看直播</span></div></button>';
+    return '<button class="tv-channel-card focusable" data-focus="tv-card-' + escapeHTML(id) + '" data-source="tv" data-room="' + escapeHTML(id) + '" data-match="' + escapeHTML(id) + '" data-kind="live" data-title="' + escapeHTML(name) + '" aria-label="播放' + escapeHTML(name) + '"><div class="tv-channel-art"><div class="tv-channel-mark"><span>CCTV</span><strong>' + escapeHTML(number) + '</strong></div></div><div class="tv-channel-info"><strong>' + escapeHTML(name) + '</strong></div></button>';
   }
   function loadTVChannels(request, previousFocus) {
     renderState('正在加载', '正在获取央视直播频道…', false);
@@ -578,7 +678,9 @@
         content.querySelector('.multi-feed').hidden = !count;
         var panel = content.querySelector('[data-multi-state]'); panel.hidden = !!count;
         if (!count && summary.loading) panel.innerHTML = '<div class="state-spinner" role="progressbar" aria-label="正在加载"></div><div class="state-title">正在加载</div><div>正在获取赛事信息…</div>';
-        if (!count && !summary.loading) panel.innerHTML = '<div class="state-title">' + (summary.failed ? '内容加载失败' : '暂无内容') + '</div><div>' + (summary.failed ? '可在下方重试暂时不可用的来源' : '当前分类暂无赛事') + '</div>';
+        if (!count && !summary.loading) panel.innerHTML = summary.failed
+          ? '<div class="state-title">内容加载失败</div><div>可在下方重试暂时不可用的来源</div>'
+          : emptyState('暂无内容', '当前分类暂无赛事', false, false);
         var countLabel = content.querySelector('[data-multi-count]'); if (countLabel) countLabel.textContent = count + ' 场';
         updateAllPagination(feed, summary);
         if (count && !feed.focusApplied) { feed.focusApplied = true; if (!state.room) restoreFeedFocus(previousFocus); }
@@ -840,7 +942,7 @@
     layer.hidden = false;
     layer.classList.remove('is-controls-hidden', 'is-fullscreen', 'is-ended', 'is-buffering', 'is-playback-error');
     layer.classList.add('is-loading');
-  layer.innerHTML = '<section class="room-panel" role="dialog" aria-modal="true"><div class="player-area"><div class="video-wrap"><video id="room-video" class="player-surface focusable" data-focus="room-video" tabindex="-1" aria-label="' + roomLabel + '视频" playsinline></video><div id="video-placeholder" class="player-placeholder"><span class="state-spinner player-loading-spinner" aria-hidden="true"></span><span>正在获取' + roomLabel + '线路…</span></div><div class="player-topbar"><div class="player-title"><span class="live-label">' + roomLabel + '</span><div class="player-title-text"><strong>' + escapeHTML(title) + '</strong></div></div><button class="close-button focusable" data-room-close="1" data-focus="room-close" aria-label="返回"><svg class="close-icon"><use xlink:href="#icon-back"></use></svg><span>返回</span></button></div><div id="signal-panel" class="signal-panel" aria-label="' + roomLabel + '线路" hidden><div class="signal-panel-title">选择线路</div><div id="signal-list" class="signal-list"><div class="section-note">正在获取…</div></div></div><div class="player-controls"><button id="player-toggle" class="player-control focusable" data-player-action="toggle" data-focus="player-toggle" aria-label="播放" title="播放"><svg id="player-icon" class="player-icon"><use xlink:href="#icon-play"></use></svg></button><button id="player-fullscreen" class="player-icon-button focusable" data-player-action="fullscreen" data-focus="player-fullscreen" aria-label="全屏" title="全屏"><svg id="fullscreen-icon" class="player-icon"><use xlink:href="#icon-fullscreen"></use></svg></button></div></div></div></section>';
+    layer.innerHTML = '<section class="room-panel" role="dialog" aria-modal="true"><div class="player-area"><div class="video-wrap"><video id="room-video" class="player-surface focusable" data-focus="room-video" tabindex="-1" aria-label="' + roomLabel + '视频" playsinline></video><div id="video-placeholder" class="player-placeholder"><span class="state-spinner player-loading-spinner" aria-hidden="true"></span><span>正在获取' + roomLabel + '线路…</span></div><div class="player-topbar"><div class="player-title"><span class="live-label">' + roomLabel + '</span><div class="player-title-text"><strong>' + escapeHTML(title) + '</strong><small id="player-resolution" class="player-resolution" hidden></small></div></div><button class="close-button focusable" data-room-close="1" data-focus="room-close" aria-label="返回"><svg class="close-icon"><use xlink:href="#icon-back"></use></svg><span>返回</span></button></div><div id="signal-panel" class="signal-panel" aria-label="' + roomLabel + '线路" hidden><div class="signal-panel-title">选择线路</div><div id="signal-list" class="signal-list"><div class="section-note">正在获取…</div></div></div><div class="player-controls"><button id="player-toggle" class="player-control focusable" data-player-action="toggle" data-focus="player-toggle" aria-label="播放" title="播放"><svg id="player-icon" class="player-icon"><use xlink:href="#icon-play"></use></svg></button><button id="player-fullscreen" class="player-icon-button focusable" data-player-action="fullscreen" data-focus="player-fullscreen" aria-label="全屏" title="全屏"><svg id="fullscreen-icon" class="player-icon"><use xlink:href="#icon-fullscreen"></use></svg></button></div></div></div></section>';
     layer.querySelector('[data-room-close]').addEventListener('click', closeRoom);
     layer.onclick = function (e) { if (e.target === layer) closeRoom(); };
     layer.querySelector('[data-player-action="toggle"]').addEventListener('click', togglePlayback);
@@ -951,8 +1053,8 @@
       });
     }, 30000);
   }
-  function handlePlaybackFailure(video, error) {
-    if (!state.room || video !== document.getElementById('room-video')) return;
+  function handlePlaybackFailure(video, error, session) {
+    if (!state.room || video !== document.getElementById('room-video') || (session != null && state.room.signalRequest !== session)) return;
     if (error && error.name === 'AbortError') return;
     cancelFrameReveal();
     if (video.ended) { showPlaybackEnded(state.room.kind === 'live' ? '直播已结束' : '播放已结束'); return; }
@@ -961,11 +1063,11 @@
     else setPlaybackError(state.room.kind === 'replay' ? '回放加载失败，请尝试其他线路' : '直播流中断，请尝试其他线路', error && error.message || '播放失败');
     focusById('player-retry');
   }
-  function requestVideoPlayback(video) {
+  function requestVideoPlayback(video, session) {
     try {
       var promise = video.play();
-      if (promise && promise.catch) promise.catch(function (error) { handlePlaybackFailure(video, error); });
-    } catch (error) { handlePlaybackFailure(video, error); }
+      if (promise && promise.catch) promise.catch(function (error) { handlePlaybackFailure(video, error, session); });
+    } catch (error) { handlePlaybackFailure(video, error, session); }
   }
   function togglePlayback() {
     var video = document.getElementById('room-video'); if (!video || (state.room && state.room.ended)) return;
@@ -984,10 +1086,11 @@
   }
   function selectSignal(index, signals) {
     var signal = signals[index] || {}; var url = signal.url || signal.stream_url || signal.play_url || signal.m3u8 || '';
-    var roomState = state.room; var signalRequest = roomState ? (roomState.signalRequest || 0) + 1 : 0;
-    if (roomState) { roomState.signalIndex = index; roomState.lastError = ''; roomState.signalRequest = signalRequest; }
+    var roomState = state.room; var signalRequest = ++playbackSessionSequence;
+    if (roomState) { roomState.signalIndex = index; roomState.lastError = ''; roomState.signalRequest = signalRequest; roomState.nativeSession = signalRequest; }
     layer.querySelectorAll('.signal-button').forEach(function (button) { button.classList.toggle('is-active', Number(button.getAttribute('data-signal')) === index); });
     showSignalPanel();
+    clearPlaybackForSignalSwitch(signalRequest);
     if (signal.resolve) {
       setVideoPlaceholder('正在获取直播源…', true);
       api(signal.resolve, function (resolveError, resolveResponse) {
@@ -995,13 +1098,37 @@
         if (resolveError) { setPlaybackError('直播源获取失败，请重试', resolveError.message || 'HTTP 0'); showPlayerControls(); focusById('player-retry'); return; }
         var resolved = resolveResponse && resolveResponse.data || {};
         if (resolved.status === 'finished' && state.room.kind !== 'replay') { showPlaybackEnded('直播已结束'); return; }
-        selectResolvedSignal(index, signals, resolved.url || '', resolved.kind || '');
+        selectResolvedSignal(index, signals, resolved.url || '', resolved.kind || '', signalRequest);
       });
       return;
     }
-    selectResolvedSignal(index, signals, url, signal.kind || '');
+    selectResolvedSignal(index, signals, url, signal.kind || '', signalRequest);
   }
-  function selectResolvedSignal(index, signals, url, playbackKind) {
+  function clearPlaybackForSignalSwitch(session) {
+    cancelFrameReveal();
+    updatePlayerResolution(0, 0);
+    layer.classList.remove('is-playback-error', 'is-buffering', 'is-ended');
+    layer.classList.add('is-loading');
+    if (state.hls && state.hls.destroy) state.hls.destroy();
+    state.hls = null;
+    var video = document.getElementById('room-video');
+    if (video) {
+      video.onplaying = video.onpause = video.onwaiting = video.onended = video.onerror = null;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      if (video.parentNode && video.cloneNode) video.parentNode.replaceChild(video.cloneNode(false), video);
+    }
+    if (state.room && state.room.native && window.KafeiTVPlayer) {
+      if (typeof window.KafeiTVPlayer.clearForSwitch === 'function') window.KafeiTVPlayer.clearForSwitch(session);
+      else if (typeof window.KafeiTVPlayer.close === 'function') window.KafeiTVPlayer.close();
+    }
+    if (state.room) { state.room.native = false; state.room.nativeSession = session; state.room.playing = false; }
+    setNativePlaybackActive(false);
+    setVideoPlaceholder('正在切换直播源…', true);
+  }
+  function selectResolvedSignal(index, signals, url, playbackKind, session) {
+    if (!state.room || state.room.signalRequest !== session) return;
     var signal = signals[index] || {};
     if (!url) { setPlaybackError('该线路暂不可用', 'no signal'); focusById('player-retry'); return; }
     if (playbackKind === 'hls-cdrm' && url.charAt(0) === '/') {
@@ -1010,26 +1137,29 @@
     state.room.ended = false; layer.classList.remove('is-ended');
     var video = document.getElementById('room-video'); var placeholder = document.getElementById('video-placeholder');
     cancelFrameReveal(); layer.classList.remove('is-playback-error'); setVideoPlaceholder('正在连接直播源…', true);
-    if (window.KafeiTVPlayer && typeof window.KafeiTVPlayer.open === 'function') { state.room.native = true; setNativePlaybackActive(true); window.KafeiTVPlayer.open(url, state.room.title); setVideoPlaceholder('正在电视播放器中打开…', true); return; }
-    if (state.hls && state.hls.destroy) { state.hls.destroy(); state.hls = null; }
-    video.pause(); video.removeAttribute('src'); video.load();
-    video.onerror = function () { handlePlaybackFailure(video, video.error || null); };
-    video.onplaying = function () { if (state.room) state.room.playing = true; revealVideoFrame(video, placeholder); };
-    video.onpause = function () { if (state.room) state.room.playing = false; cancelFrameReveal(); layer.classList.remove('is-buffering'); updatePlayerControl(); showPlayerControls(); };
-    video.onwaiting = function () { if (state.room) state.room.playing = false; layer.classList.add('is-buffering'); setVideoPlaceholder('正在缓冲…', true); showPlayerControls(); };
-    video.onended = function () { showPlaybackEnded(state.room && state.room.kind === 'live' ? '直播已结束' : '播放已结束'); };
+    if (window.KafeiTVPlayer && typeof window.KafeiTVPlayer.open === 'function') { state.room.native = true; state.room.nativeSession = session; setNativePlaybackActive(true); window.KafeiTVPlayer.open(url, state.room.title, session); setVideoPlaceholder('正在电视播放器中打开…', true); return; }
+    function updateResolutionFromVideo() {
+      if (state.room && state.room.signalRequest === session && video === document.getElementById('room-video')) updatePlayerResolution(video.videoWidth, video.videoHeight);
+    }
+    video.onerror = function () { handlePlaybackFailure(video, video.error || null, session); };
+    video.onloadedmetadata = updateResolutionFromVideo;
+    video.onresize = updateResolutionFromVideo;
+    video.onplaying = function () { if (!state.room || state.room.signalRequest !== session || video !== document.getElementById('room-video')) return; state.room.playing = true; updateResolutionFromVideo(); revealVideoFrame(video, placeholder); };
+    video.onpause = function () { if (!state.room || state.room.signalRequest !== session || video !== document.getElementById('room-video')) return; state.room.playing = false; cancelFrameReveal(); layer.classList.remove('is-buffering'); updatePlayerControl(); showPlayerControls(); };
+    video.onwaiting = function () { if (!state.room || state.room.signalRequest !== session || video !== document.getElementById('room-video')) return; state.room.playing = false; layer.classList.add('is-buffering'); setVideoPlaceholder('正在缓冲…', true); showPlayerControls(); };
+    video.onended = function () { if (state.room && state.room.signalRequest === session && video === document.getElementById('room-video')) showPlaybackEnded(state.room.kind === 'live' ? '直播已结束' : '播放已结束'); };
     // Some Raket playlists use text/html despite containing valid EXT-X tags.
     // hls.js accepts the HLS contents; native browser sniffing may reject them.
     var preferHls = state.room.source === 'raket' || playbackKind === 'hls-cdrm';
-    if (!preferHls && video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video); }
+    if (!preferHls && video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video, session); }
     else if (window.Hls && window.Hls.isSupported()) {
       state.hls = new window.Hls();
       state.hls.loadSource(url); state.hls.attachMedia(video);
-      state.hls.on(window.Hls.Events.MANIFEST_PARSED, function () { requestVideoPlayback(video); });
-      state.hls.on(window.Hls.Events.ERROR, function (event, detail) { if (detail && detail.fatal) handlePlaybackFailure(video, new Error('HLS playback error')); });
+      state.hls.on(window.Hls.Events.MANIFEST_PARSED, function () { if (state.room && state.room.signalRequest === session && video === document.getElementById('room-video')) requestVideoPlayback(video, session); });
+      state.hls.on(window.Hls.Events.ERROR, function (event, detail) { if (state.room && state.room.signalRequest === session && detail && detail.fatal) handlePlaybackFailure(video, new Error('HLS playback error'), session); });
     }
     else if (window.Hls) {
-      if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video); }
+      if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video, session); }
       else { setPlaybackError('当前设备无法播放 HLS', 'HLS unsupported'); focusById('player-retry'); }
     }
     if (!window.Hls && !hlsScriptRequested) { hlsScriptRequested = true; var script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; script.onload = function () { var current = state.room; if (current && !current.native && current.signals && current.signals.length) selectSignal(current.signalIndex, current.signals); }; script.onerror = function () { hlsScriptRequested = false; if (!state.room || state.room.native) return; setPlaybackError('播放器加载失败', 'HLS script'); focusById('player-retry'); }; document.head.appendChild(script); }
@@ -1083,7 +1213,7 @@
     state.focused = typeof saved.focused === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(saved.focused) ? saved.focused : 'nav-' + state.page;
     loadPage(state.focused);
     var room = saved.room;
-    if (room && (room.source === 'kafei' || room.source === 'xixi' || room.source === 'raket') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
+    if (room && (room.source === 'kafei' || room.source === 'xixi' || room.source === 'raket' || room.source === 'tv') && /^(live|match|replay)$/.test(room.kind) && /^[a-zA-Z0-9_-]{1,160}$/.test(String(room.roomId))) {
       var card = document.createElement('button');
       card.setAttribute('data-source', room.source); card.setAttribute('data-room', room.roomId); card.setAttribute('data-match', String(room.matchId || ''));
       card.setAttribute('data-api-sport', String(room.apiSport || '')); card.setAttribute('data-api-date', String(room.apiDate || ''));

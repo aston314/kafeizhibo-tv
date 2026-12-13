@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
             if (!destroyed) bindCore();
         }
     };
-    @Override public void onCreate(Bundle state) { super.onCreate(state); immersive(); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); root = new FrameLayout(this); nativePlayer = new NativePlayerController(this, root, new NativePlayerController.Listener() { @Override public void onPlaybackEvent(String event, String detail) { dispatchPlaybackEvent(event, detail); } }); startup = new StartupView(this, new Runnable() { public void run() { restart(); } }); root.addView(startup); setContentView(root); if (state != null) savedPageState = state.getString("page-state", "null"); bindCore(); }
+    @Override public void onCreate(Bundle state) { super.onCreate(state); immersive(); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); root = new FrameLayout(this); nativePlayer = new NativePlayerController(this, root, new NativePlayerController.Listener() { @Override public void onPlaybackEvent(String event, String detail, int session) { dispatchPlaybackEvent(event, detail, session); } }); startup = new StartupView(this, new Runnable() { public void run() { restart(); } }); root.addView(startup); setContentView(root); if (state != null) savedPageState = state.getString("page-state", "null"); bindCore(); }
     private void immersive() { getWindow().getDecorView().setSystemUiVisibility(5894); }
     private void bindCore() {
         if (destroyed || bound) return;
@@ -265,7 +265,7 @@ public final class MainActivity extends Activity {
         root.addView(web, 1, new FrameLayout.LayoutParams(-1, -1));
         web.loadUrl(endpoint.url);
     }
-    private void dispatchPlaybackEvent(String event, String detail) { if (web == null || destroyed) return; final String name = JSONObject.quote(event == null ? "" : event); final String message = JSONObject.quote(detail == null ? "" : detail); web.evaluateJavascript("window.KafeiNativePlaybackEvent&&window.KafeiNativePlaybackEvent(" + name + "," + message + ");", null); }
+    private void dispatchPlaybackEvent(String event, String detail, int session) { if (web == null || destroyed) return; final String name = JSONObject.quote(event == null ? "" : event); final String message = JSONObject.quote(detail == null ? "" : detail); web.evaluateJavascript("window.KafeiNativePlaybackEvent&&window.KafeiNativePlaybackEvent(" + name + "," + message + "," + session + ");", null); }
     private final class AppBridge {
         @JavascriptInterface public void diagnostics(String value) { }
         @JavascriptInterface public void openUrl(String value) {

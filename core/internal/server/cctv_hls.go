@@ -167,8 +167,13 @@ func (s *Server) tvMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body = decrypted
+		w.Header().Set("X-CCTV-Video-PID", fmt.Sprint(stats.VideoPID))
+		w.Header().Set("X-CCTV-Mode", fmt.Sprint(stats.Mode))
 		w.Header().Set("X-CCTV-Video-NALs", fmt.Sprint(stats.VideoNALs))
 		w.Header().Set("X-CCTV-Decrypted-NALs", fmt.Sprint(stats.DecryptedNALs))
+		w.Header().Set("X-CCTV-TEA-Blocks", fmt.Sprint(stats.TEABlocks))
+		w.Header().Set("X-CCTV-KeeLoq-Blocks", fmt.Sprint(stats.KeeLoqBlocks))
+		w.Header().Set("X-CCTV-Outer-Escape-Bytes", fmt.Sprint(stats.OuterEscapeBytesRemoved))
 		w.Header().Set("Content-Type", "video/mp2t")
 	} else {
 		w.Header().Set("Content-Type", response.Header.Get("Content-Type"))
