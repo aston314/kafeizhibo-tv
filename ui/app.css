@@ -41,11 +41,7 @@ h1 { margin:0; font-size:1.7em; line-height:1.1; font-weight:700; letter-spacing
 .source-health.is-visible { opacity:1; }
 .source-health.is-multi { height:1.8em; line-height:1.8; white-space:nowrap; }
 .page-content { min-height:calc(100% - 4em); }
-.support-page { min-height:100%; padding:1.2em .35em 3em; }
-.support-intro { max-width:48em; margin:0 auto 1.5em; text-align:center; }
-.support-intro h2 { margin:0 0 .65em; font-size:1.45em; }
-.support-intro p { margin:.45em 0; color:#aeb7ba; line-height:1.65; }
-.support-intro .support-thanks { color:#f1f3f2; font-weight:600; }
+.support-page { min-height:100%; padding:.65em .35em 3em; }
 .support-grid { display:flex; flex-wrap:wrap; max-width:46em; margin:0 auto; }
 .support-grid > .support-card { flex:none; width:calc(50% - 1.25em); margin:.6em; }
 .support-card { min-width:0; padding:1em; border:1px solid #2a3236; border-radius:.8em; background:#181d20; text-align:left; }
