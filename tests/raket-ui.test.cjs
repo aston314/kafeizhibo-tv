@@ -81,10 +81,11 @@ test('team cards share generated diagonal artwork and place available logos abov
     start_time: '2026-12-13T10:00:00Z', cover: 'https://images.example/old-poster.jpg' };
   const h = harness();
   const html = h.card(item, 'live');
-  const artStart = html.indexOf('<div class="card-art"');
+  const artStart = html.indexOf('<div class="card-art');
   const infoStart = html.indexOf('<div class="card-info"');
   const art = html.slice(artStart, infoStart);
   const info = html.slice(infoStart);
+  assert.match(art, /class="card-art has-team-logos"/);
   assert.match(art, /data-palette="[0-7]"/);
   assert.match(art, /art-emblem-home"><img class="art-team-logo" src="https:\/\/kafeizhibo\.cc\/home\.png"/);
   assert.match(art, /art-emblem-away"><img class="art-team-logo" src="https:\/\/kafeizhibo\.cc\/away\.png"/);

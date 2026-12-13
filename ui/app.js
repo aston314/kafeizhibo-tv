@@ -548,6 +548,7 @@
         (awayLogo ? '<span class="art-emblem art-emblem-away"><img class="art-team-logo" src="' + escapeHTML(awayLogo) + '" alt="" loading="lazy"></span>' : '') +
         '</div>'
       : '';
+    var artworkClass = 'card-art' + (homeLogo || awayLogo ? ' has-team-logos' : '');
     var eventTitle = title || (item.event ? home : '') || (!hasMatchup ? home || away : '') || item.league_name || '';
     var eventMark = !hasMatchup && sport ? '<span class="event-art-mark" aria-hidden="true">' + escapeHTML(sport) + '</span>' : '';
     var meta = (item.league_name ? '<span class="art-league">' + escapeHTML(item.league_name) + '</span>' : '') +
@@ -563,7 +564,7 @@
     var paletteKey = String(source) + '|' + String(id || room || displayTitle || sport);
     var paletteHash = 0;
     for (var i = 0; i < paletteKey.length; i += 1) paletteHash = (paletteHash * 31 + paletteKey.charCodeAt(i)) & 2147483647;
-    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-api-sport="' + escapeHTML(item.sport_type || '') + '" data-api-date="' + escapeHTML(item.match_date || '') + '" data-kind="' + kind + '" data-title="' + escapeHTML(displayTitle) + '" data-team-home="' + escapeHTML(home) + '" data-team-away="' + escapeHTML(away) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="card-art" data-sport="' + escapeHTML(sport) + '" data-palette="' + (paletteHash % 8) + '">' + badgeMarkup + emblems + eventMark + metaMarkup + '</div><div class="card-info">' + teams + timeLine + '</div></button>';
+    return '<button class="match-card focusable" data-focus="' + cardId + '" data-source="' + escapeHTML(source) + '" data-room="' + escapeHTML(room) + '" data-match="' + escapeHTML(id) + '" data-api-sport="' + escapeHTML(item.sport_type || '') + '" data-api-date="' + escapeHTML(item.match_date || '') + '" data-kind="' + kind + '" data-title="' + escapeHTML(displayTitle) + '" data-team-home="' + escapeHTML(home) + '" data-team-away="' + escapeHTML(away) + '" data-league="' + escapeHTML(item.league_name || '') + '"><div class="' + artworkClass + '" data-sport="' + escapeHTML(sport) + '" data-palette="' + (paletteHash % 8) + '">' + badgeMarkup + emblems + eventMark + metaMarkup + '</div><div class="card-info">' + teams + timeLine + '</div></button>';
   }
   function section(title, items, kind) {
     if (!items || !items.length) {
