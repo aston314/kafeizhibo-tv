@@ -32,11 +32,11 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .filter-line > .sports-category-row.is-scrollable { width:auto; }
 .sports-category-row.is-scrollable::-webkit-scrollbar { display:none; }
 .sports-category-row.is-scrollable > .category-chip { flex:none; white-space:nowrap; }
-.category-chip { min-width:0; display:inline-flex; align-items:center; justify-content:center; padding:.3em .78em; border:1px solid transparent; border-radius:2em; background:#22292d; color:#aeb7ba; line-height:1.2; text-align:center; }
+.category-chip { min-width:0; display:inline-flex; align-items:center; justify-content:center; padding:.5em .78em .1em; border:1px solid transparent; border-radius:2em; background:#22292d; color:#aeb7ba; line-height:1.2; text-align:center; }
 .category-chip.is-selected { background:#ff7a1a; color:#1a0d02; font-weight:700; }
 .category-chip:focus, .category-chip:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a, 0 0 1.2em rgba(255,122,26,.5); }
   .source-row { padding:0; border:0; border-radius:0; background:transparent; }
-.source-row .category-chip { display:inline-flex; align-items:center; justify-content:center; padding:.24em .68em; background:transparent; color:#c0c9cb; font-size:.82em; line-height:1.2; }
+.source-row .category-chip { display:inline-flex; align-items:center; justify-content:center; padding:.34em .68em .14em; background:transparent; color:#c0c9cb; font-size:.82em; line-height:1.2; }
 .source-row .category-chip.is-selected { border-color:transparent; background:#344147; color:#fff; font-weight:700; }
 .source-row .category-chip.is-selected::before { content:""; display:block; flex:0 0 .42em; width:.42em; height:.42em; margin:0 .48em 0 0; border-radius:50%; background:#ff7a1a; }
 .event-teams { display:flex; align-items:center; }
@@ -281,10 +281,10 @@ video { position:absolute; top:0; right:0; bottom:0; left:0; width:100%; height:
   .topbar { min-height:2.4em; }
   .filter-line { min-height:1.7em; }
   .filter-line + .filter-line { margin-top:.2em; }
-  .filter-line:first-child { transform:translateY(0); }
+  .filter-line:first-child { transform:translateY(-.5em); }
   .category-row > * { margin:.12em .18em; }
-  .category-chip { padding:.25em .65em; }
-  .source-row .category-chip { padding:.18em .58em; }
+  .category-chip { padding:.45em .65em .05em; }
+  .source-row .category-chip { padding:.28em .58em .08em; }
   .source-health { display:inline-flex; align-items:center; min-height:1.5em; padding:0 .55em; border:1px solid rgba(244,179,95,.22); border-radius:2em; background:rgba(244,179,95,.08); text-align:center; }
   .source-health:not(.is-visible) { display:none; }
   .section-head { margin:1.05em 0 .55em; }
