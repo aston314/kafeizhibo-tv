@@ -21,8 +21,9 @@ type Server struct {
 	updateProxies     []string
 	client            *http.Client
 	mediaClient       *http.Client
-	xixiClient        *http.Client
+	standingsClient   *http.Client
 	raketClient       *http.Client
+	hiqiuClient       *http.Client
 	feedTimeout       time.Duration
 	roomTimeout       time.Duration
 	playbackTimeout   time.Duration
@@ -40,7 +41,7 @@ type cachedResponse struct {
 }
 
 func New(cfg product.Config, version, instance string, fixture bool) *Server {
-	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), mediaClient: newMediaUpstreamClient(), xixiClient: newUpstreamClient(), raketClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse), tvSessions: make(map[string]*cctvMediaSession)}
+	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), mediaClient: newMediaUpstreamClient(), standingsClient: newUpstreamClient(), raketClient: newUpstreamClient(), hiqiuClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse), tvSessions: make(map[string]*cctvMediaSession)}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

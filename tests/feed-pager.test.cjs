@@ -25,7 +25,7 @@ function data(source, ids, hasMore = false, cursor = '') {
 }
 
 test('Raket pages remain usable while all three other sources are pending or failed', () => {
-  const h = harness(['sourceA', 'kafei', 'xixi', 'raket']); h.pager.start();
+  const h = harness(['sourceA', 'kafei', 'hiqiu', 'raket']); h.pager.start();
   h.reply('raket', data('raket', ['one'], true));
   assert.deepEqual(h.cards.map(c => c.source + ':' + c.id), ['raket:one']);
   h.pager.loadMore();
@@ -137,12 +137,12 @@ test('synchronous request failure does not stop the other source starting', () =
 });
 
 test('third source loads independently, retries alone, and leaves both other feeds intact', () => {
-  const h = harness(['sourceA', 'kafei', 'xixi']);
+  const h = harness(['sourceA', 'kafei', 'hiqiu']);
   h.pager.start();
-  assert.deepEqual(h.requests.map(r => r.source), ['sourceA', 'kafei', 'xixi']);
+  assert.deepEqual(h.requests.map(r => r.source), ['sourceA', 'kafei', 'hiqiu']);
   h.reply('sourceA', data('sourceA', [1], true, 'db-next'));
   h.reply('kafei', data('kafei', [2], true, 'kf-next'));
-  h.reply('xixi', null, new Error('HTTP 502'));
+  h.reply('hiqiu', null, new Error('HTTP 502'));
   h.pager.loadMore();
   assert.deepEqual(h.requests.slice(3).map(r => [r.source, r.page, r.cursor]), [
     ['sourceA', 2, 'db-next'], ['kafei', 2, 'kf-next']
@@ -150,13 +150,13 @@ test('third source loads independently, retries alone, and leaves both other fee
   h.reply('sourceA', data('sourceA', [3]));
   h.reply('kafei', data('kafei', [4]));
   const before = h.cards.map(card => card.id);
-  h.pager.retry('xixi');
-  assert.deepEqual(h.requests.at(-1).source, 'xixi');
+  h.pager.retry('hiqiu');
+  assert.deepEqual(h.requests.at(-1).source, 'hiqiu');
   assert.deepEqual(h.requests.at(-1).page, 1);
   assert.deepEqual(h.cards.map(card => card.id), before);
-  h.reply('xixi', data('xixi', [5]));
+  h.reply('hiqiu', data('hiqiu', [5]));
   assert.deepEqual(h.cards.map(card => card.source + ':' + card.id), [
-    'sourceA:1', 'kafei:2', 'sourceA:3', 'kafei:4', 'xixi:5'
+    'sourceA:1', 'kafei:2', 'sourceA:3', 'kafei:4', 'hiqiu:5'
   ]);
   assert.equal(h.pager.snapshot().failed, false);
 });

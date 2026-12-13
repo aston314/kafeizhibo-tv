@@ -32,7 +32,7 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .filter-line > .sports-category-row.is-scrollable { width:auto; }
 .sports-category-row.is-scrollable::-webkit-scrollbar { display:none; }
 .sports-category-row.is-scrollable > .category-chip { flex:none; white-space:nowrap; }
-.category-chip { min-width:0; display:inline-flex; align-items:center; justify-content:center; padding:.5em .78em .1em; border:1px solid transparent; border-radius:2em; background:#22292d; color:#aeb7ba; line-height:1.2; text-align:center; }
+.category-chip { min-width:0; display:inline-flex; align-items:center; justify-content:center; padding:.3em .78em; border:1px solid transparent; border-radius:2em; background:#22292d; color:#aeb7ba; line-height:1.2; text-align:center; }
 .category-chip.is-selected { background:#ff7a1a; color:#1a0d02; font-weight:700; }
 .category-chip:focus, .category-chip:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a, 0 0 1.2em rgba(255,122,26,.5); }
   .source-row { padding:0; border:0; border-radius:0; background:transparent; }
@@ -143,7 +143,7 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .card-badge.upcoming { background:#2fa58a; }
 .card-badge.replay { background:#4f6f7e; }
 .card-badge.finished { background:#59656a; }
-.card-badge.live { padding:.12em .52em; font-size:.76em; }
+.card-badge.live { padding:.1em .44em; font-size:.68em; }
 .art-meta { position:absolute; z-index:1; left:.8em; right:.8em; bottom:.55em; display:flex; justify-content:space-between; font-size:.88em; font-weight:600; text-shadow:0 1px 3px #000; }
 .card-art.has-team-logos .art-meta { bottom:.22em; }
 .art-meta.heat-only { justify-content:flex-end; }
@@ -283,7 +283,7 @@ video { position:absolute; top:0; right:0; bottom:0; left:0; width:100%; height:
   .filter-line + .filter-line { margin-top:.2em; }
   .filter-line:first-child { transform:translateY(-.5em); }
   .category-row > * { margin:.12em .18em; }
-  .category-chip { padding:.45em .65em .05em; }
+  .category-chip { padding:.25em .65em; }
   .source-row .category-chip { padding:.28em .58em .08em; }
   .source-health { display:inline-flex; align-items:center; min-height:1.5em; padding:0 .55em; border:1px solid rgba(244,179,95,.22); border-radius:2em; background:rgba(244,179,95,.08); text-align:center; }
   .source-health:not(.is-visible) { display:none; }

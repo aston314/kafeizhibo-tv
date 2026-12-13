@@ -9,8 +9,10 @@ import (
 
 func upstreamFailure(source string, err error) (int, string) {
 	label := "咖啡直播"
-	if source == "xixi" {
-		label = "西西直播"
+	if source == "standings" {
+		label = "积分榜"
+	} else if source == "hiqiu" {
+		label = "嗨球直播"
 	} else if source == "raket" {
 		label = "Raket TV"
 	}

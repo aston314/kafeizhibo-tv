@@ -8,6 +8,9 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.widget.FrameLayout;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import androidx.media3.common.MediaItem;
@@ -20,6 +23,8 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Native HLS playback surface used by the Android shell. The WebView remains the control layer. */
 @UnstableApi
@@ -59,7 +64,7 @@ final class NativePlayerController {
         main.post(new Runnable() { @Override public void run() { release(); }});
     }
 
-    private void open(final String url, final int session) {
+    private void open(final String url, final int session, String headersJson) {
         if (activeSession.get() != session) return;
         if (url == null || url.length() == 0) {
             emit("error", "empty playback URL", session);
@@ -67,9 +72,21 @@ final class NativePlayerController {
         }
         release();
         playerView.setVisibility(View.VISIBLE);
+        Map<String, String> requestHeaders = new HashMap<>();
+        try {
+            JSONObject headers = new JSONObject(headersJson == null ? "{}" : headersJson);
+            Iterator<String> names = headers.keys();
+            while (names.hasNext()) {
+                String name = names.next();
+                requestHeaders.put(name, headers.getString(name));
+            }
+        } catch (JSONException ignored) {
+            requestHeaders.clear();
+        }
         DefaultHttpDataSource.Factory dataSource = new DefaultHttpDataSource.Factory()
                 .setUserAgent("Mozilla/5.0 (Linux; Android 6.0; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
                 .setAllowCrossProtocolRedirects(true);
+        if (!requestHeaders.isEmpty()) dataSource.setDefaultRequestProperties(requestHeaders);
         final ExoPlayer nextPlayer = new ExoPlayer.Builder(playerView.getContext()).build();
         player = nextPlayer;
         playerView.setPlayer(nextPlayer);
@@ -146,9 +163,12 @@ final class NativePlayerController {
 
     final class Bridge {
         @JavascriptInterface public void open(final String url, String title, final int session) {
+            openWithHeaders(url, title, session, "{}");
+        }
+        @JavascriptInterface public void openWithHeaders(final String url, String title, final int session, final String headersJson) {
             activeSession.set(session);
             main.post(new Runnable() { @Override public void run() {
-                if (activeSession.get() == session) NativePlayerController.this.open(url, session);
+                if (activeSession.get() == session) NativePlayerController.this.open(url, session, headersJson);
             }});
         }
         @JavascriptInterface public void toggle() {

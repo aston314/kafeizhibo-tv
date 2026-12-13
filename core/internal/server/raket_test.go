@@ -77,7 +77,7 @@ func TestRaketCategoriesAreSourceSpecificTranslatedAndCached(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("category calls=%d", calls.Load())
 	}
-	if s.raketClient == s.client || s.raketClient == s.xixiClient {
+	if s.raketClient == s.client || s.raketClient == s.standingsClient || s.raketClient == s.hiqiuClient {
 		t.Fatal("shared source connection pool")
 	}
 }

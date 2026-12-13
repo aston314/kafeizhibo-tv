@@ -3,19 +3,32 @@ package kafzitv
 import "os"
 
 type Config struct {
-	ProductID      string `json:"productId"`
-	DisplayName    string `json:"displayName"`
-	ApplicationID  string `json:"applicationId"`
-	VersionName    string `json:"versionName"`
-	VersionCode    int    `json:"versionCode"`
-	Upstream       string `json:"upstream"`
-	XixiUpstream   string `json:"xixiUpstream"`
-	RaketUpstream  string `json:"raketUpstream"`
-	UpdateManifest string `json:"updateManifest"`
+	ProductID         string `json:"productId"`
+	DisplayName       string `json:"displayName"`
+	ApplicationID     string `json:"applicationId"`
+	VersionName       string `json:"versionName"`
+	VersionCode       int    `json:"versionCode"`
+	Upstream          string `json:"upstream"`
+	StandingsUpstream string `json:"standingsUpstream"`
+	RaketUpstream     string `json:"raketUpstream"`
+	HiqiuUpstream     string `json:"hiqiuUpstream"`
+	UpdateManifest    string `json:"updateManifest"`
 }
 
 func Load() Config {
-	return Config{ProductID: "sports-live-tv", DisplayName: "球赛直播", ApplicationID: "cc.kafeizhibo.tv", VersionName: "0.1.25", VersionCode: 26, Upstream: envOr("KAFEI_UPSTREAM", "https://kafeizhibo.cc"), XixiUpstream: envOr("XIXI_UPSTREAM", "https://www.xixizb.com"), RaketUpstream: envOr("RAKET_UPSTREAM", "https://rakettv.win"), UpdateManifest: envOr("UPDATE_MANIFEST_URL", "https://github.com/aston314/kafeizhibo-tv/releases/latest/download/update.json")}
+	standingsUpstream := envOr("STANDINGS_UPSTREAM", envOr("XIXI_UPSTREAM", "https://www.xixizb.com"))
+	return Config{
+		ProductID:         "sports-live-tv",
+		DisplayName:       "球赛直播",
+		ApplicationID:     "cc.kafeizhibo.tv",
+		VersionName:       "0.1.35",
+		VersionCode:       36,
+		Upstream:          envOr("KAFEI_UPSTREAM", "https://kafeizhibo.cc"),
+		StandingsUpstream: standingsUpstream,
+		RaketUpstream:     envOr("RAKET_UPSTREAM", "https://rakettv.win"),
+		HiqiuUpstream:     envOr("HIQIU_UPSTREAM", "https://hiqiu.app"),
+		UpdateManifest:    envOr("UPDATE_MANIFEST_URL", "https://github.com/aston314/kafeizhibo-tv/releases/latest/download/update.json"),
+	}
 }
 
 func envOr(key, fallback string) string {

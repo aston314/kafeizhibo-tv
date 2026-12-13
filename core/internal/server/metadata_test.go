@@ -89,11 +89,11 @@ func TestMetadataHandoffDoesNotMergeSourcesOrFilters(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); _, _ = w.Write([]byte(`{"ok":true}`)) }))
 	defer upstream.Close()
 	cfg := product.Load()
-	cfg.Upstream, cfg.XixiUpstream = upstream.URL, upstream.URL
+	cfg.Upstream, cfg.StandingsUpstream = upstream.URL, upstream.URL
 	s := New(cfg, "test", "metadata-keys", false)
 	defer s.client.CloseIdleConnections()
-	defer s.xixiClient.CloseIdleConnections()
-	for _, source := range []string{"kafei", "xixi"} {
+	defer s.standingsClient.CloseIdleConnections()
+	for _, source := range []string{"kafei", "standings"} {
 		for _, category := range []string{"1", "2"} {
 			for i := 0; i < 2; i++ {
 				if _, _, err := s.fetchSource(context.Background(), source, "/list", url.Values{"category": {category}}, true); err != nil {
@@ -176,10 +176,10 @@ func TestMetadataFlightLimitDoesNotBlockAnotherSource(t *testing.T) {
 	defer upstream.Close()
 	defer close(release)
 	cfg := product.Load()
-	cfg.Upstream, cfg.XixiUpstream = upstream.URL, upstream.URL
+	cfg.Upstream, cfg.StandingsUpstream = upstream.URL, upstream.URL
 	s := New(cfg, "test", "metadata-capacity", false)
 	defer s.client.CloseIdleConnections()
-	defer s.xixiClient.CloseIdleConnections()
+	defer s.standingsClient.CloseIdleConnections()
 	for i := 0; i < 8; i++ {
 		query := url.Values{"page": {string(rune('1' + i))}}
 		key := "kafei|" + upstream.URL + "/slow?" + query.Encode()
@@ -191,7 +191,7 @@ func TestMetadataFlightLimitDoesNotBlockAnotherSource(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	body, _, err := s.fetchSource(ctx, "xixi", "/fast", url.Values{}, true)
+	body, _, err := s.fetchSource(ctx, "standings", "/fast", url.Values{}, true)
 	if err != nil || string(body) != `{"ok":true}` {
 		t.Fatalf("another source was blocked: body=%s error=%v", body, err)
 	}

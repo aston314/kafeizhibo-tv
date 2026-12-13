@@ -193,7 +193,7 @@ func TestUnifiedFixtureFeedContainsEnabledSources(t *testing.T) {
 	for _, item := range payload.Data.Items {
 		seen[item.Source] = true
 	}
-	if !seen["kafei"] || !seen["xixi"] || !seen["raket"] || seen["doubao"] {
+	if !seen["kafei"] || !seen["hiqiu"] || !seen["raket"] || seen["doubao"] || seen["xixi"] {
 		t.Fatalf("sources=%v body=%s", seen, res.Body.String())
 	}
 }
@@ -226,8 +226,8 @@ func TestUnifiedFeedKeepsOtherSourcesWhenKafeiFails(t *testing.T) {
 			_, _ = w.Write([]byte(`{"matches":[]}`))
 			return
 		}
-		if r.URL.Path == "/api/v1/matches/window" {
-			_, _ = w.Write([]byte(`{"items":[{"id":"x1","status":"live","sport":"足球","home":{"name":"甲"},"away":{"name":"乙"}}]}`))
+		if r.URL.Path == "/api/matches" {
+			_, _ = w.Write([]byte(`[{"id":"x1","status":"live","sport":"football","league":"测试联赛","home":{"name":"甲"},"away":{"name":"乙"},"signals":[]}]`))
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -235,7 +235,7 @@ func TestUnifiedFeedKeepsOtherSourcesWhenKafeiFails(t *testing.T) {
 	defer upstream.Close()
 	cfg := product.Load()
 	cfg.Upstream = upstream.URL
-	cfg.XixiUpstream = upstream.URL
+	cfg.HiqiuUpstream = upstream.URL
 	cfg.RaketUpstream = upstream.URL
 	s := New(cfg, "test", "multi-isolation", false)
 	res := httptest.NewRecorder()
@@ -256,10 +256,10 @@ func TestUnifiedFeedKeepsOtherSourcesWhenKafeiFails(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if len(payload.Data.Items) != 1 || payload.Data.Items[0].Source != "xixi" {
+	if len(payload.Data.Items) != 1 || payload.Data.Items[0].Source != "hiqiu" {
 		t.Fatalf("items=%v body=%s", payload.Data.Items, res.Body.String())
 	}
-	if payload.Sources["kafei"].Status != "error" || payload.Sources["xixi"].Status != "ok" || payload.Sources["raket"].Status != "ok" {
+	if payload.Sources["kafei"].Status != "error" || payload.Sources["hiqiu"].Status != "ok" || payload.Sources["raket"].Status != "ok" {
 		t.Fatalf("sources=%v", payload.Sources)
 	}
 }
@@ -271,8 +271,8 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 			<-r.Context().Done()
 		case "/api/sports-stream":
 			_, _ = w.Write([]byte(`{"matches":[]}`))
-		case "/api/v1/matches/window":
-			_, _ = w.Write([]byte(`{"items":[]}`))
+		case "/api/matches":
+			_, _ = w.Write([]byte(`[]`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -281,7 +281,7 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 
 	cfg := product.Load()
 	cfg.Upstream = upstream.URL
-	cfg.XixiUpstream = upstream.URL
+	cfg.HiqiuUpstream = upstream.URL
 	cfg.RaketUpstream = upstream.URL
 	s := New(cfg, "test", "feed-timeout", false)
 	s.feedTimeout = 80 * time.Millisecond
@@ -306,7 +306,7 @@ func TestUnifiedFeedReturnsWithoutWaitingForSlowSource(t *testing.T) {
 	if len(payload.Data.Items) != 0 {
 		t.Fatalf("items=%+v body=%s", payload.Data.Items, res.Body.String())
 	}
-	if payload.Sources["kafei"].Status != "error" || payload.Sources["xixi"].Status != "ok" || payload.Sources["raket"].Status != "ok" {
+	if payload.Sources["kafei"].Status != "error" || payload.Sources["hiqiu"].Status != "ok" || payload.Sources["raket"].Status != "ok" {
 		t.Fatalf("sources=%+v", payload.Sources)
 	}
 }
