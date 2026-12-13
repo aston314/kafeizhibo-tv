@@ -119,6 +119,11 @@
     } else if (event === 'playing') {
       state.room.playing = true;
       layer.classList.remove('is-playback-error');
+      if (!state.room.restorePaused) {
+        layer.classList.remove('is-loading', 'is-buffering');
+        var playingPlaceholder = document.getElementById('video-placeholder');
+        if (playingPlaceholder) playingPlaceholder.hidden = true;
+      }
       updatePlayerControl();
       showPlayerControls();
     } else if (event === 'paused') {
@@ -332,16 +337,19 @@
   function setSourceHealth(states) {
     var failed = []; var stale = [];
     Object.keys(states || {}).forEach(function (name) { var stateInfo = states[name] || {}; if (stateInfo.status === 'error') failed.push(sourceLabel(name)); if (stateInfo.status === 'stale') stale.push(sourceLabel(name)); });
+    var sourceRow = categorySlot.querySelector('.source-row');
     var holder = categorySlot.querySelector('[data-source-health]');
-    if (!holder) { holder = document.createElement('div'); holder.setAttribute('data-source-health', '1'); holder.className = 'source-health'; categorySlot.appendChild(holder); }
+    if (!holder) { holder = document.createElement('span'); holder.setAttribute('data-source-health', '1'); holder.className = 'source-health'; if (sourceRow) sourceRow.appendChild(holder); else categorySlot.appendChild(holder); }
     holder.classList.toggle('is-multi', state.source === 'all');
     if (state.source === 'all') holder.textContent = feedSources.map(function (name) {
       var info = states[name] || {}; var label = sourceLabel(name);
       return label + (info.status === 'loading' ? (info.page > 0 ? '加载更多…' : '加载中…') : info.status === 'error' ? '暂不可用' : info.status === 'stale' ? '显示最近数据' : '已加载');
     }).join(' · ');
     else if (failed.length) holder.textContent = failed.join('、') + '暂时不可用';
-    else if (stale.length) holder.textContent = stale.join('、') + '显示最近数据';
+    else if (stale.length) holder.textContent = '显示缓存数据';
     else holder.textContent = '';
+    holder.title = failed.length ? failed.join('、') + '暂时不可用' : stale.length ? stale.join('、') + '当前显示缓存数据' : '';
+    holder.setAttribute('aria-label', holder.title || '');
     holder.classList.toggle('is-visible', !!holder.textContent);
   }
   function supportMarkup() {
@@ -939,6 +947,7 @@
     var room = card.getAttribute('data-room'); var match = card.getAttribute('data-match'); var source = card.getAttribute('data-source') || 'kafei'; var title = card.getAttribute('data-title'); var kind = card.getAttribute('data-kind');
     var roomLabel = kind === 'replay' ? '回放' : '直播';
     state.focused = card.getAttribute('data-focus'); state.room = { title: title, previous: state.focused, card: card, roomId: room || match, matchId: match, apiSport: card.getAttribute('data-api-sport') || '', apiDate: card.getAttribute('data-api-date') || '', source: source, kind: kind, signals: [], signalIndex: 0, lastError: '', playing: false, native: false, ended: false };
+    document.documentElement.classList.add('room-open');
     layer.hidden = false;
     layer.classList.remove('is-controls-hidden', 'is-fullscreen', 'is-ended', 'is-buffering', 'is-playback-error');
     layer.classList.add('is-loading');
@@ -1164,7 +1173,7 @@
     }
     if (!window.Hls && !hlsScriptRequested) { hlsScriptRequested = true; var script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; script.onload = function () { var current = state.room; if (current && !current.native && current.signals && current.signals.length) selectSignal(current.signalIndex, current.signals); }; script.onerror = function () { hlsScriptRequested = false; if (!state.room || state.room.native) return; setPlaybackError('播放器加载失败', 'HLS script'); focusById('player-retry'); }; document.head.appendChild(script); }
   }
-  function closeRoom() { if (!state.room) return; cancelFrameReveal(); var previous = state.room.previous; var video = document.getElementById('room-video'); if (signalHideTimer) window.clearTimeout(signalHideTimer); if (controlsHideTimer) window.clearTimeout(controlsHideTimer); if (roomStatusTimer) window.clearInterval(roomStatusTimer); signalHideTimer = null; controlsHideTimer = null; roomStatusTimer = null; if (video) { video.pause(); video.removeAttribute('src'); video.load(); } if (state.hls && state.hls.destroy) state.hls.destroy(); state.hls = null; if (window.KafeiTVPlayer && window.KafeiTVPlayer.close) window.KafeiTVPlayer.close(); setNativePlaybackActive(false); var exit = document.exitFullscreen || document.webkitExitFullscreen; if (fullscreenActive() && exit) { var exitRequest = exit.call(document); if (exitRequest && exitRequest.catch) exitRequest.catch(function () {}); } state.room = null; layer.classList.remove('is-controls-hidden', 'is-ended', 'is-playback-error'); layer.hidden = true; layer.innerHTML = ''; if (!focusById(previous)) focusById(firstCardId()); }
+  function closeRoom() { if (!state.room) return; cancelFrameReveal(); var previous = state.room.previous; var video = document.getElementById('room-video'); if (signalHideTimer) window.clearTimeout(signalHideTimer); if (controlsHideTimer) window.clearTimeout(controlsHideTimer); if (roomStatusTimer) window.clearInterval(roomStatusTimer); signalHideTimer = null; controlsHideTimer = null; roomStatusTimer = null; if (video) { video.pause(); video.removeAttribute('src'); video.load(); } if (state.hls && state.hls.destroy) state.hls.destroy(); state.hls = null; if (window.KafeiTVPlayer && window.KafeiTVPlayer.close) window.KafeiTVPlayer.close(); setNativePlaybackActive(false); document.documentElement.classList.remove('room-open'); var exit = document.exitFullscreen || document.webkitExitFullscreen; if (fullscreenActive() && exit) { var exitRequest = exit.call(document); if (exitRequest && exitRequest.catch) exitRequest.catch(function () {}); } state.room = null; layer.classList.remove('is-controls-hidden', 'is-ended', 'is-playback-error'); layer.hidden = true; layer.innerHTML = ''; if (!focusById(previous)) focusById(firstCardId()); }
   function enterPage(page) { if (!pages[page]) return; mainArea.scrollTop = 0; state.page = page; state.category = 'all'; state.focused = 'nav-' + page; loadPage(state.focused); }
   navButtons.forEach(function (button) { button.addEventListener('click', function () { enterPage(button.getAttribute('data-page')); }); });
   document.addEventListener('keydown', function (event) {
