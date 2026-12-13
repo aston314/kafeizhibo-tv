@@ -554,7 +554,7 @@
       (heat ? '<span class="heat">' + escapeHTML(heat) + '</span>' : '');
     var metaClass = item.league_name && heat ? 'both' : heat ? 'heat-only' : 'league-only';
     var metaMarkup = meta ? '<div class="art-meta ' + metaClass + '">' + meta + '</div>' : '';
-    var badgeMarkup = badge ? '<span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + '">' + badge + '</span>' : '';
+    var badgeMarkup = badge ? '<span class="card-badge ' + (badge === '即将开始' ? 'upcoming' : badge === '已结束' ? 'finished' : kind === 'replay' ? 'replay' : '') + (badge === '直播中' ? ' live' : '') + '">' + badge + '</span>' : '';
     var teams = hasMatchup
       ? '<div class="teams">' + teamRow(home, status === 'upcoming' ? null : item.home_score) + teamRow(away, status === 'upcoming' ? null : item.away_score) + '</div>'
       : eventTitle ? '<div class="teams event-teams"><div class="event-title">' + escapeHTML(eventTitle) + '</div></div>' : '';
