@@ -107,10 +107,19 @@ func (s *Server) tvPlay(w http.ResponseWriter, r *http.Request, id string) {
 		})
 		return
 	}
+	manifestURL, err := s.createCCTVMediaSession(streamURL)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+			"success": false,
+			"code":    http.StatusBadGateway,
+			"message": "央视直播线路暂时不可用，请重试",
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"code":    0,
-		"data":    map[string]interface{}{"url": streamURL, "kind": "hls", "status": "live"},
+		"data":    map[string]interface{}{"url": manifestURL, "kind": "hls-cdrm", "status": "live"},
 	})
 }
 

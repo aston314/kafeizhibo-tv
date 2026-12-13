@@ -79,8 +79,25 @@ func TestTVPlaybackSignsOfficialRequestAndReturnsHLSURL(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
-	if !strings.Contains(response.Body.String(), `"url":"https://cdn.example/live.m3u8"`) {
-		t.Fatalf("HLS URL missing: %s", response.Body.String())
+	var payload struct {
+		Data struct {
+			URL  string `json:"url"`
+			Kind string `json:"kind"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Data.Kind != "hls-cdrm" {
+		t.Fatalf("playback kind=%q want hls-cdrm", payload.Data.Kind)
+	}
+	parts := strings.Split(strings.TrimPrefix(payload.Data.URL, "/media/cctv/"), "/")
+	if len(parts) != 2 || parts[1] != "manifest" {
+		t.Fatalf("expected local HLS manifest URL, got %q", payload.Data.URL)
+	}
+	manifest, ok := s.cctvAssetURL(parts[0], parts[1])
+	if !ok || manifest != "https://cdn.example/live.m3u8" {
+		t.Fatalf("session manifest=%q found=%t", manifest, ok)
 	}
 }
 

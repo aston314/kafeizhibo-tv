@@ -995,15 +995,18 @@
         if (resolveError) { setPlaybackError('直播源获取失败，请重试', resolveError.message || 'HTTP 0'); showPlayerControls(); focusById('player-retry'); return; }
         var resolved = resolveResponse && resolveResponse.data || {};
         if (resolved.status === 'finished' && state.room.kind !== 'replay') { showPlaybackEnded('直播已结束'); return; }
-        selectResolvedSignal(index, signals, resolved.url || '');
+        selectResolvedSignal(index, signals, resolved.url || '', resolved.kind || '');
       });
       return;
     }
-    selectResolvedSignal(index, signals, url);
+    selectResolvedSignal(index, signals, url, signal.kind || '');
   }
-  function selectResolvedSignal(index, signals, url) {
+  function selectResolvedSignal(index, signals, url, playbackKind) {
     var signal = signals[index] || {};
     if (!url) { setPlaybackError('该线路暂不可用', 'no signal'); focusById('player-retry'); return; }
+    if (playbackKind === 'hls-cdrm' && url.charAt(0) === '/') {
+      url = window.location.protocol + '//' + window.location.host + url;
+    }
     state.room.ended = false; layer.classList.remove('is-ended');
     var video = document.getElementById('room-video'); var placeholder = document.getElementById('video-placeholder');
     cancelFrameReveal(); layer.classList.remove('is-playback-error'); setVideoPlaceholder('正在连接直播源…', true);
@@ -1017,7 +1020,7 @@
     video.onended = function () { showPlaybackEnded(state.room && state.room.kind === 'live' ? '直播已结束' : '播放已结束'); };
     // Some Raket playlists use text/html despite containing valid EXT-X tags.
     // hls.js accepts the HLS contents; native browser sniffing may reject them.
-    var preferHls = state.room.source === 'raket';
+    var preferHls = state.room.source === 'raket' || playbackKind === 'hls-cdrm';
     if (!preferHls && video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video); }
     else if (window.Hls && window.Hls.isSupported()) {
       state.hls = new window.Hls();

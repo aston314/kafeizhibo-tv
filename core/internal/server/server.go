@@ -20,6 +20,7 @@ type Server struct {
 	fixture           bool
 	updateProxies     []string
 	client            *http.Client
+	mediaClient       *http.Client
 	xixiClient        *http.Client
 	raketClient       *http.Client
 	feedTimeout       time.Duration
@@ -28,6 +29,8 @@ type Server struct {
 	mu                sync.RWMutex
 	metadata          map[string]cachedResponse
 	metadataFlights   map[string]*metadataFlight
+	tvMu              sync.Mutex
+	tvSessions        map[string]*cctvMediaSession
 }
 
 type cachedResponse struct {
@@ -37,7 +40,7 @@ type cachedResponse struct {
 }
 
 func New(cfg product.Config, version, instance string, fixture bool) *Server {
-	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), xixiClient: newUpstreamClient(), raketClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse)}
+	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), mediaClient: newMediaUpstreamClient(), xixiClient: newUpstreamClient(), raketClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse), tvSessions: make(map[string]*cctvMediaSession)}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +55,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/ui/") {
 		serveUI(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/media/cctv/") {
+		s.tvMedia(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {

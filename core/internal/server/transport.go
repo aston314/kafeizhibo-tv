@@ -40,6 +40,22 @@ func newUpstreamClient() *http.Client {
 	}}
 }
 
+// Binary CCTV media must bypass recoveringTransport: that adapter intentionally
+// buffers and validates JSON responses for metadata APIs.
+func newMediaUpstreamClient() *http.Client {
+	transport := newUpstreamTransport()
+	transport.DisableCompression = true
+	return &http.Client{
+		Transport: transport,
+		CheckRedirect: func(request *http.Request, via []*http.Request) error {
+			if request.URL.Scheme != "https" || len(via) >= 5 {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+}
+
 func newUpstreamTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext
