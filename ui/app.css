@@ -32,7 +32,7 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .filter-line > .sports-category-row.is-scrollable { width:auto; }
 .sports-category-row.is-scrollable::-webkit-scrollbar { display:none; }
 .sports-category-row.is-scrollable > .category-chip { flex:none; white-space:nowrap; }
-.category-chip { min-width:0; padding:.3em .78em; border:1px solid transparent; border-radius:2em; background:#22292d; color:#aeb7ba; }
+.category-chip { min-width:0; display:inline-flex; align-items:center; justify-content:center; padding:.3em .78em; border:1px solid transparent; border-radius:2em; background:#22292d; color:#aeb7ba; line-height:1.2; text-align:center; }
 .category-chip.is-selected { background:#ff7a1a; color:#1a0d02; font-weight:700; }
 .category-chip:focus, .category-chip:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a, 0 0 1.2em rgba(255,122,26,.5); }
   .source-row { padding:0; border:0; border-radius:0; background:transparent; }
@@ -145,13 +145,14 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .card-badge.finished { background:#59656a; }
 .card-badge.live { padding:.12em .52em; font-size:.76em; }
 .art-meta { position:absolute; z-index:1; left:.8em; right:.8em; bottom:.55em; display:flex; justify-content:space-between; font-size:.88em; font-weight:600; text-shadow:0 1px 3px #000; }
+.card-art.has-team-logos .art-meta { bottom:.22em; }
 .art-meta.heat-only { justify-content:flex-end; }
 .art-emblems { position:absolute; z-index:1; top:0; right:0; bottom:0; left:0; }
 .art-emblem { position:absolute; top:50%; width:3.25em; height:3.25em; display:flex; align-items:center; justify-content:center; transform:translateY(-50%); border:1px solid rgba(255,255,255,.38); border-radius:50%; background:rgba(12,17,20,.32); box-shadow:0 .35em 1em rgba(0,0,0,.3); visibility:hidden; opacity:0; }
 .card-art.has-team-logos .art-emblem { top:52%; }
 .art-emblem.is-loaded { visibility:visible; opacity:1; }
-.art-emblem-home { left:20%; }
-.art-emblem-away { right:20%; }
+.art-emblem-home { left:16%; }
+.art-emblem-away { right:16%; }
 .art-team-logo { display:block; width:88%; height:88%; object-fit:contain; }
 .event-art-mark { position:absolute; z-index:0; top:50%; left:50%; max-width:90%; overflow:hidden; transform:translate(-50%,-50%); color:rgba(255,255,255,.2); font-size:2em; font-weight:800; letter-spacing:.04em; text-overflow:ellipsis; white-space:nowrap; }
 .heat { color:#f1f3f2; }
