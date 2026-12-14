@@ -6,5 +6,5 @@
     </shape>
   </item>
   <item android:width="320dp" android:height="180dp" android:drawable="@drawable/tv_banner_artwork" />
-  <item android:left="24dp" android:top="42dp" android:width="96dp" android:height="96dp" android:drawable="@drawable/tv_banner_icon" />
+  <item android:left="34dp" android:top="42dp" android:width="96dp" android:height="96dp" android:drawable="@drawable/tv_banner_icon" />
 </layer-list>
