@@ -1,9 +1,10 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-  <item>
+  <item android:width="320dp" android:height="180dp">
     <shape android:shape="rectangle">
-      <solid android:color="#FF7A1A" />
-      <corners android:radius="4dp" />
+      <size android:width="320dp" android:height="180dp" />
+      <gradient android:angle="0" android:startColor="#121923" android:centerColor="#19212D" android:endColor="#202936" android:type="linear" />
     </shape>
   </item>
-  <item android:width="120dp" android:height="120dp" android:gravity="center" android:drawable="@drawable/ic_launcher" />
+  <item android:width="320dp" android:height="180dp" android:drawable="@drawable/tv_banner_artwork" />
+  <item android:left="24dp" android:top="42dp" android:width="96dp" android:height="96dp" android:drawable="@drawable/tv_banner_icon" />
 </layer-list>
