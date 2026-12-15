@@ -1159,7 +1159,7 @@
     if (!state.room || state.room.signalRequest !== session) return;
     var signal = signals[index] || {};
     if (!url) { setPlaybackError('该线路暂不可用', 'no signal'); focusById('player-retry'); return; }
-    if (playbackKind === 'hls-cdrm' && url.charAt(0) === '/') {
+    if ((playbackKind === 'hls-cdrm' || playbackKind === 'hls-local') && url.charAt(0) === '/') {
       url = window.location.protocol + '//' + window.location.host + url;
     }
     state.room.ended = false; layer.classList.remove('is-ended');
@@ -1178,7 +1178,7 @@
     video.onended = function () { if (state.room && state.room.signalRequest === session && video === document.getElementById('room-video')) showPlaybackEnded(state.room.kind === 'live' ? '直播已结束' : '播放已结束'); };
     // Some Raket playlists use text/html despite containing valid EXT-X tags.
     // hls.js accepts the HLS contents; native browser sniffing may reject them.
-    var preferHls = state.room.source === 'raket' || state.room.source === 'hiqiu' || playbackKind === 'hls-cdrm';
+    var preferHls = state.room.source === 'raket' || state.room.source === 'hiqiu' || playbackKind === 'hls-cdrm' || playbackKind === 'hls-local';
     if (!preferHls && video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; requestVideoPlayback(video, session); }
     else if (window.Hls && window.Hls.isSupported()) {
       state.hls = new window.Hls({ xhrSetup: function (xhr) { if (state.room && state.room.source === 'hiqiu') xhr.setRequestHeader('Accept-Language', 'zh-CN,zh;q=0.9'); } });

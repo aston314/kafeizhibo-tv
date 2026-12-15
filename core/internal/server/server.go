@@ -32,6 +32,7 @@ type Server struct {
 	metadataFlights   map[string]*metadataFlight
 	tvMu              sync.Mutex
 	tvSessions        map[string]*cctvMediaSession
+	ysp               *yspResolver
 }
 
 type cachedResponse struct {
@@ -41,7 +42,13 @@ type cachedResponse struct {
 }
 
 func New(cfg product.Config, version, instance string, fixture bool) *Server {
-	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), mediaClient: newMediaUpstreamClient(), standingsClient: newUpstreamClient(), raketClient: newUpstreamClient(), hiqiuClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse), tvSessions: make(map[string]*cctvMediaSession)}
+	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), mediaClient: newMediaUpstreamClient(), standingsClient: newUpstreamClient(), raketClient: newUpstreamClient(), hiqiuClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse), tvSessions: make(map[string]*cctvMediaSession), ysp: newYSPResolver(cfg.DataDir)}
+}
+
+func (s *Server) Close() {
+	if s.ysp != nil {
+		s.ysp.close()
+	}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

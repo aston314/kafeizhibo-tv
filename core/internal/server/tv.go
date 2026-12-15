@@ -69,18 +69,57 @@ func (s *Server) tvRoom(w http.ResponseWriter, _ *http.Request, id string) {
 		http.Error(w, "unknown TV channel", http.StatusNotFound)
 		return
 	}
+	signals := []interface{}{}
+	if yspLiveIDs[channel.ID] != "" {
+		signals = append(signals, map[string]interface{}{
+			"name": "央视频高清", "resolve": "/api/v2/play/tv/hd/" + url.PathEscape(channel.ID),
+		})
+	}
+	signals = append(signals, map[string]interface{}{
+		"name": "央视原线路", "resolve": "/api/v2/play/tv/live/" + url.PathEscape(channel.ID),
+	})
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"code":    0,
 		"data": map[string]interface{}{
-			"source": "tv",
-			"status": "live",
-			"title":  channel.Name,
-			"signals": []interface{}{map[string]interface{}{
-				"name":    "央视官方直播",
-				"resolve": "/api/v2/play/tv/live/" + url.PathEscape(channel.ID),
-			}},
+			"source":  "tv",
+			"status":  "live",
+			"title":   channel.Name,
+			"signals": signals,
 		},
+	})
+}
+
+func (s *Server) tvHDPlay(w http.ResponseWriter, r *http.Request, id string) {
+	if yspLiveIDs[id] == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if s.fixture {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": true, "data": map[string]interface{}{
+				"url": "https://test.invalid/tv/hd.m3u8", "kind": "hls-local", "status": "live",
+			},
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	stream, err := s.ysp.resolve(ctx, id)
+	if err == nil {
+		var local string
+		local, err = s.createCCTVMediaSessionWithOptions(stream.url, stream.headers, true)
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"success": true, "code": 0,
+				"data": map[string]interface{}{"url": local, "kind": "hls-local", "status": "live"},
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+		"success": false, "code": http.StatusBadGateway,
+		"message": "高清线路暂时不可用，请重试或切换央视原线路",
 	})
 }
 

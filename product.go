@@ -3,6 +3,7 @@ package kafzitv
 import "os"
 
 type Config struct {
+	DataDir           string `json:"-"`
 	ProductID         string `json:"productId"`
 	DisplayName       string `json:"displayName"`
 	ApplicationID     string `json:"applicationId"`
@@ -18,6 +19,7 @@ type Config struct {
 func Load() Config {
 	standingsUpstream := envOr("STANDINGS_UPSTREAM", envOr("XIXI_UPSTREAM", "https://www.xixizb.com"))
 	return Config{
+		DataDir:           envOr("KAFEI_DATA_DIR", ""),
 		ProductID:         "sports-live-tv",
 		DisplayName:       "球赛直播",
 		ApplicationID:     "cc.kafeizhibo.tv",

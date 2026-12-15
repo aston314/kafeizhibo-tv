@@ -125,3 +125,107 @@ func httptestResponse(s *Server, path string) *httptest.ResponseRecorder {
 	s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 	return response
 }
+
+func TestCCTVStandardHLSBypassesTransformAndSupportsRanges(t *testing.T) {
+	// A normal media payload must be returned byte for byte, including bytes
+	// which resemble an encrypted MPEG-TS packet.
+	body := bytes.Repeat([]byte{0x47, 0xff, 0xaa, 0x10}, 188)
+	s := &Server{tvSessions: make(map[string]*cctvMediaSession)}
+	s.mediaClient = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.Header.Get("Authorization") != "Bearer own-session" || request.Header.Get("Range") != "bytes=0-751" {
+			t.Errorf("session and range headers lost")
+		}
+		return &http.Response{StatusCode: 206, Request: request,
+			Header: http.Header{"Content-Type": {"video/mp2t"}, "Content-Range": {"bytes 0-751/1504"}, "Accept-Ranges": {"bytes"}},
+			Body:   io.NopCloser(bytes.NewReader(body))}, nil
+	})}
+	local, err := s.createCCTVMediaSessionWithOptions("https://media.example/live.m3u8",
+		http.Header{"Authorization": {"Bearer own-session"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Split(strings.TrimPrefix(local, "/media/cctv/"), "/")[0]
+	asset, err := s.registerCCTVAsset(token, "https://media.example/segment.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, asset, nil)
+	req.Header.Set("Range", "bytes=0-751")
+	out := httptest.NewRecorder()
+	s.ServeHTTP(out, req)
+	if out.Code != 206 || out.Header().Get("Content-Range") != "bytes 0-751/1504" ||
+		!bytes.Equal(out.Body.Bytes(), body) || out.Header().Get("X-CCTV-Mode") != "" {
+		t.Fatalf("ordinary HLS was transformed or range metadata lost: %d %v", out.Code, out.Header())
+	}
+}
+
+func TestCCTVSessionCredentialsStayOnMediaOrigin(t *testing.T) {
+	s := &Server{tvSessions: make(map[string]*cctvMediaSession)}
+	local, err := s.createCCTVMediaSessionWithOptions("https://media.example/live.m3u8",
+		http.Header{"Authorization": {"Bearer own-session"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Split(strings.TrimPrefix(local, "/media/cctv/"), "/")[0]
+	asset, err := s.registerCCTVAsset(token, "https://other.example/init.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := strings.TrimPrefix(asset, "/media/cctv/"+token+"/")
+	_, headers, passthrough, ok := s.cctvAssetRequest(token, key)
+	if !ok || !passthrough || len(headers) != 0 {
+		t.Fatalf("credentials crossed an origin: %v", headers)
+	}
+}
+
+func TestCCTVTVProtocolHTTPExceptionKeepsLegacyStrict(t *testing.T) {
+	s := &Server{tvSessions: make(map[string]*cctvMediaSession)}
+	if _, err := s.createCCTVMediaSession("http://livews-tpgq.cctv.cn/live.m3u8"); err == nil {
+		t.Fatal("old route must keep its HTTPS requirement")
+	}
+	for _, invalid := range []string{"http://untrusted.example/live.m3u8", "http://livews.cctv.cn.evil.example/live.m3u8",
+		"http://user:pass@livews.cctv.cn/live.m3u8", "http://livews.cctv.cn:8080/live.m3u8"} {
+		if _, err := s.createCCTVMediaSessionWithOptions(invalid, nil, true); err == nil {
+			t.Fatalf("HTTP exception accepted %s", invalid)
+		}
+	}
+	local, err := s.createCCTVMediaSessionWithOptions("http://livews-tpgq.cctv.cn/live.m3u8", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Split(strings.TrimPrefix(local, "/media/cctv/"), "/")[0]
+	if _, err := s.rewriteCCTVPlaylist(token, "http://livews-tpgq.cctv.cn/live.m3u8",
+		[]byte("#EXTM3U\n#EXTINF:4,\nsegment.ts\n")); err != nil {
+		t.Fatal("official HTTP media references were rejected")
+	}
+}
+
+func TestCCTVRedirectDropsSessionHeadersOutsideOriginalOrigin(t *testing.T) {
+	s := &Server{tvSessions: make(map[string]*cctvMediaSession)}
+	var foreignHeaders http.Header
+	s.mediaClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "media.example" {
+			return &http.Response{StatusCode: 302, Request: r,
+				Header: http.Header{"Location": {"https://other.example/live.m3u8"}},
+				Body:   io.NopCloser(strings.NewReader(""))}, nil
+		}
+		foreignHeaders = r.Header.Clone()
+		return &http.Response{StatusCode: 200, Request: r, Header: make(http.Header),
+			Body: io.NopCloser(strings.NewReader("#EXTM3U\n#EXTINF:4,\nsegment.ts\n"))}, nil
+	})}
+	local, err := s.createCCTVMediaSessionWithOptions("https://media.example/live.m3u8",
+		http.Header{"Authorization": {"Bearer own-session"}, "Uid": {"installation"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := httptestResponse(s, local)
+	if out.Code != 200 || foreignHeaders.Get("Authorization") != "" || foreignHeaders.Get("UID") != "" {
+		t.Fatalf("redirect leaked session headers or failed: %d", out.Code)
+	}
+	token := strings.Split(strings.TrimPrefix(local, "/media/cctv/"), "/")[0]
+	asset := strings.TrimSpace(strings.Split(out.Body.String(), "\n")[2])
+	remote, _ := s.cctvAssetURL(token, strings.TrimPrefix(asset, "/media/cctv/"+token+"/"))
+	if remote != "https://other.example/segment.ts" {
+		t.Fatalf("relative segment resolved against wrong redirect origin: %s", remote)
+	}
+}

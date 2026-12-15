@@ -705,6 +705,10 @@ func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolvePlayback(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v2/play/"), "/")
+	if len(parts) == 3 && parts[0] == "tv" && parts[1] == "hd" {
+		s.tvHDPlay(w, r, parts[2])
+		return
+	}
 	if len(parts) == 3 && parts[0] == "tv" && parts[1] == "live" {
 		s.tvPlay(w, r, parts[2])
 		return

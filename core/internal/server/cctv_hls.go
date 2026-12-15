@@ -30,9 +30,11 @@ const (
 var cctvURIAttribute = regexp.MustCompile(`(?i)(URI\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^,]*))`)
 
 type cctvMediaSession struct {
-	manifest string
-	assets   map[string]cctvMediaAsset
-	lastUsed time.Time
+	manifest    string
+	assets      map[string]cctvMediaAsset
+	lastUsed    time.Time
+	headers     http.Header
+	passthrough bool
 }
 
 type cctvMediaAsset struct {
@@ -41,7 +43,12 @@ type cctvMediaAsset struct {
 }
 
 func (s *Server) createCCTVMediaSession(manifest string) (string, error) {
-	if err := validateCCTVMediaURL(manifest); err != nil {
+	return s.createCCTVMediaSessionWithOptions(manifest, nil, false)
+}
+
+// Ordinary HLS and the older transformed route must never share a video transform.
+func (s *Server) createCCTVMediaSessionWithOptions(manifest string, headers http.Header, passthrough bool) (string, error) {
+	if err := validateCCTVSessionURL(manifest, passthrough); err != nil {
 		return "", err
 	}
 	tokenBytes := make([]byte, 18)
@@ -51,9 +58,11 @@ func (s *Server) createCCTVMediaSession(manifest string) (string, error) {
 	token := base64.RawURLEncoding.EncodeToString(tokenBytes)
 	now := time.Now()
 	session := &cctvMediaSession{
-		manifest: manifest,
-		assets:   make(map[string]cctvMediaAsset),
-		lastUsed: now,
+		manifest:    manifest,
+		assets:      make(map[string]cctvMediaAsset),
+		lastUsed:    now,
+		headers:     headers.Clone(),
+		passthrough: passthrough,
 	}
 
 	s.tvMu.Lock()
@@ -82,8 +91,30 @@ func (s *Server) createCCTVMediaSession(manifest string) (string, error) {
 }
 
 func validateCCTVMediaURL(value string) error {
+	return validateCCTVSessionURL(value, false)
+}
+
+func validateCCTVSessionURL(value string, passthrough bool) error {
 	parsed, err := url.Parse(strings.TrimSpace(value))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+	if err != nil || parsed.Host == "" || parsed.User != nil {
+		return errors.New("invalid CCTV media URL")
+	}
+	if parsed.Scheme == "https" {
+		return nil
+	}
+	// The TV API also supplies official HTTP-only CDN endpoints. Keep this
+	// exception scoped to ordinary TV HLS; the original route remains HTTPS.
+	if passthrough && parsed.Scheme == "http" && parsed.Port() == "" &&
+		strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".cctv.cn") {
+		return nil
+	}
+	return errors.New("invalid CCTV media URL")
+}
+
+func validateCCTVReferenceURL(value string) error {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.User != nil || parsed.Host == "" ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return errors.New("invalid CCTV media URL")
 	}
 	return nil
@@ -94,19 +125,22 @@ func (s *Server) tvMedia(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if r.Header.Get("Range") != "" {
-		http.Error(w, "range requests are not supported for CCTV media", http.StatusRequestedRangeNotSatisfiable)
-		return
-	}
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/media/cctv/"), "/"), "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		http.NotFound(w, r)
 		return
 	}
-	remoteURL, ok := s.cctvAssetURL(parts[0], parts[1])
+	remoteURL, headers, passthrough, ok := s.cctvAssetRequest(parts[0], parts[1])
 	if !ok {
 		http.Error(w, "CCTV stream expired; reopen the channel", http.StatusGone)
 		return
+	}
+	if !passthrough && r.Header.Get("Range") != "" {
+		http.Error(w, "range requests are not supported for CCTV media", http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+	if passthrough && s.ysp != nil {
+		s.ysp.lastActive.Store(time.Now().Unix())
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), cctvMediaTimeout)
@@ -117,25 +151,66 @@ func (s *Server) tvMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Header.Set("Accept", "*/*")
-	request.Header.Set("Origin", cctvHost)
-	request.Header.Set("Referer", cctvHost+"/")
-	request.Header.Set("User-Agent", cctvUserAgent)
-	response, err := s.mediaClient.Do(request)
+	if !passthrough {
+		request.Header.Set("Origin", cctvHost)
+		request.Header.Set("Referer", cctvHost+"/")
+		request.Header.Set("User-Agent", cctvUserAgent)
+	}
+	for name, values := range headers {
+		request.Header[name] = append([]string(nil), values...)
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	if passthrough && parts[1] != "manifest" {
+		request.Header.Set("Range", r.Header.Get("Range"))
+		request.Header.Set("If-Range", r.Header.Get("If-Range"))
+	}
+	client := *s.mediaClient
+	previousRedirect := client.CheckRedirect
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if err := validateCCTVSessionURL(next.URL.String(), passthrough); err != nil || len(via) >= 5 {
+			return http.ErrUseLastResponse
+		}
+		if previousRedirect != nil && !passthrough {
+			if err := previousRedirect(next, via); err != nil {
+				return err
+			}
+		}
+		if len(via) > 0 && !sameCCTVMediaOrigin(via[0].URL, next.URL) {
+			for name := range headers {
+				next.Header.Del(name)
+			}
+		}
+		return nil
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		http.Error(w, "CCTV media request failed", http.StatusBadGateway)
 		return
 	}
 	defer response.Body.Close()
-	if response.Request == nil || response.Request.URL.Scheme != "https" {
+	if response.Request == nil || validateCCTVSessionURL(response.Request.URL.String(), passthrough) != nil {
 		http.Error(w, "insecure CCTV media redirect", http.StatusBadGateway)
 		return
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		if passthrough && (response.StatusCode == 401 || response.StatusCode == 403 ||
+			response.StatusCode == 404 || response.StatusCode == 410 || response.StatusCode == 416) {
+			if s.ysp != nil && response.StatusCode != 416 {
+				if manifest, found := s.cctvAssetURL(parts[0], "manifest"); found {
+					invalidationCtx, done := context.WithTimeout(r.Context(), 100*time.Millisecond)
+					s.ysp.invalidate(invalidationCtx, manifest)
+					done()
+				}
+			}
+			http.Error(w, "CCTV media source unavailable", response.StatusCode)
+			return
+		}
 		http.Error(w, "CCTV media source unavailable", http.StatusBadGateway)
 		return
 	}
 	limit := int64(cctvMaxSegment)
-	if strings.EqualFold(parts[1], "manifest") || strings.HasSuffix(strings.ToLower(remoteURL), ".m3u8") {
+	parsedRemote, _ := url.Parse(remoteURL)
+	if strings.EqualFold(parts[1], "manifest") || strings.HasSuffix(strings.ToLower(parsedRemote.Path), ".m3u8") {
 		limit = cctvMaxPlaylist
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
@@ -144,7 +219,7 @@ func (s *Server) tvMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isCCTVPlaylist(body) {
-		rewritten, err := s.rewriteCCTVPlaylist(parts[0], remoteURL, body)
+		rewritten, err := s.rewriteCCTVPlaylist(parts[0], response.Request.URL.String(), body)
 		if err != nil {
 			http.Error(w, "CCTV playlist contains an unsupported media URL", http.StatusBadGateway)
 			return
@@ -160,7 +235,7 @@ func (s *Server) tvMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if isMPEGTransportStream(body) {
+	if !passthrough && isMPEGTransportStream(body) {
 		decrypted, stats, err := decryptCCTVTransportStream(body)
 		if err != nil {
 			http.Error(w, "unsupported CCTV video encryption mode", http.StatusBadGateway)
@@ -183,36 +258,60 @@ func (s *Server) tvMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
+	if passthrough {
+		for _, name := range []string{"Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {
+			if value := response.Header.Get(name); value != "" {
+				w.Header().Set(name, value)
+			}
+		}
+		if response.StatusCode == http.StatusPartialContent {
+			w.WriteHeader(http.StatusPartialContent)
+		}
+	}
 	_, _ = w.Write(body)
 }
 
 func (s *Server) cctvAssetURL(token, key string) (string, bool) {
+	remote, _, _, ok := s.cctvAssetRequest(token, key)
+	return remote, ok
+}
+
+func sameCCTVMediaOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+}
+
+func (s *Server) cctvAssetRequest(token, key string) (string, http.Header, bool, bool) {
 	now := time.Now()
 	s.tvMu.Lock()
 	defer s.tvMu.Unlock()
 	session := s.tvSessions[token]
 	if session == nil || now.Sub(session.lastUsed) > cctvSessionTTL {
 		delete(s.tvSessions, token)
-		return "", false
+		return "", nil, false, false
 	}
 	session.lastUsed = now
 	if key == "manifest" {
-		return session.manifest, true
+		return session.manifest, session.headers.Clone(), session.passthrough, true
 	}
 	asset, ok := session.assets[key]
 	if !ok || now.Sub(asset.lastUsed) > cctvAssetTTL {
 		delete(session.assets, key)
-		return "", false
+		return "", nil, false, false
 	}
 	asset.lastUsed = now
 	session.assets[key] = asset
-	return asset.url, true
+	// A playlist may reference a different host. Session credentials belong only
+	// to the media origin which issued them.
+	origin, _ := url.Parse(session.manifest)
+	target, _ := url.Parse(asset.url)
+	headers := session.headers.Clone()
+	if !sameCCTVMediaOrigin(origin, target) {
+		headers = nil
+	}
+	return asset.url, headers, session.passthrough, true
 }
 
 func (s *Server) registerCCTVAsset(token, remoteURL string) (string, error) {
-	if err := validateCCTVMediaURL(remoteURL); err != nil {
-		return "", err
-	}
 	digest := sha256.Sum256([]byte(remoteURL))
 	key := hex.EncodeToString(digest[:12])
 	now := time.Now()
@@ -222,6 +321,9 @@ func (s *Server) registerCCTVAsset(token, remoteURL string) (string, error) {
 	if session == nil || now.Sub(session.lastUsed) > cctvSessionTTL {
 		delete(s.tvSessions, token)
 		return "", errors.New("CCTV playback session expired")
+	}
+	if err := validateCCTVSessionURL(remoteURL, session.passthrough); err != nil {
+		return "", err
 	}
 	for assetKey, asset := range session.assets {
 		if now.Sub(asset.lastUsed) > cctvAssetTTL {
@@ -308,7 +410,7 @@ func resolveAndRegisterCCTVURI(token, playlistURL, reference string, register fu
 		return "", err
 	}
 	remote := base.ResolveReference(ref).String()
-	if err := validateCCTVMediaURL(remote); err != nil {
+	if err := validateCCTVReferenceURL(remote); err != nil {
 		return "", err
 	}
 	return register(token, remote)

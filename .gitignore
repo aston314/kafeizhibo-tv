@@ -7,3 +7,5 @@ android/app/src/main/jniLibs/
 *.apk
 *.aab
 artifacts/screenshots/归档.zip
+cctv-device.json
+.cctv-device-*

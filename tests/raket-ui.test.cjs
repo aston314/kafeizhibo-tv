@@ -35,6 +35,15 @@ function harness() {
   return { ...window.testPage, row, requests, resolved, loaded };
 }
 
+test('local HD HLS URLs become absolute before Android playback', () => {
+  const h = harness();
+  h.window.location = { protocol: 'http:', host: '127.0.0.1:12345' };
+  h.state.room = { source: 'tv', title: 'CCTV-13 新闻', signalRequest: 42 };
+  h.resolve(0, [{}], '/media/cctv/session/manifest', 'hls-local', 42);
+  assert.equal(h.nativeOpened[0][0], 'http://127.0.0.1:12345/media/cctv/session/manifest');
+  assert.equal(h.nativeOpened[0][2], 42);
+});
+
 test('Raket gets dynamic Chinese sports categories without replacing other sources or late page content', () => {
   const h = harness(); h.state.source = 'raket'; h.discover(); h.discover();
   assert.equal(h.requests.length, 1);
