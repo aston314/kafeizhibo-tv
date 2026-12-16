@@ -10,6 +10,8 @@
   "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"],
   "upstream": "https://kafeizhibo.cc",
   "standingsUpstream": "https://www.xixizb.com",
+  "oneFootballFeed": "https://feedmonster.onefootball.com",
+  "oneFootballSite": "https://onefootball.com",
   "raketUpstream": "https://rakettv.win",
   "hiqiuUpstream": "https://hiqiu.app",
   "playerAdapter": "media3-android-hls",

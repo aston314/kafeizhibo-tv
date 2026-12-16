@@ -225,7 +225,7 @@
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
   }
   function watchTeamLogos(root) {
-    root.querySelectorAll('.art-team-logo, .team-logo').forEach(function (image) {
+    root.querySelectorAll('.art-team-logo, .team-logo, .standing-logo').forEach(function (image) {
       var emblem = image.parentNode;
       function revealOnNextPaint() {
         function reveal() {
@@ -258,6 +258,7 @@
       if (image.complete) {
         if (image.naturalWidth > 0) showLoadedLogo();
         else if (emblem && emblem.classList && emblem.classList.contains('art-emblem')) emblem.style.display = 'none';
+        else image.style.display = 'none';
       }
     });
   }
@@ -448,7 +449,7 @@
       return groupHeading + groupRows;
     }).join('');
     var table = rows.length ? '<div class="standings-table-wrap" role="region" aria-label="' + escapeHTML((standing.league || '积分榜') + '球队列表') + '"><table class="standings-table' + (basketball ? ' is-basketball' : ' is-football') + '" aria-label="' + escapeHTML((standing.league || '积分榜') + '积分榜') + '"><colgroup>' + columns + '</colgroup><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' : emptyState('暂无积分榜数据', '当前赛季暂无可用数据', true, false);
-    return '<section class="standings-page" aria-labelledby="standings-title"><div class="standings-heading"><div><h2 id="standings-title">' + escapeHTML(standing.league || '积分榜') + '</h2><p>' + escapeHTML(standing.season || '') + (standing.sport ? ' · ' + escapeHTML(standing.sport) : '') + '</p></div></div>' + tabsHTML + table + '</section>';
+    return '<section class="standings-page" aria-labelledby="standings-title"><div class="standings-heading"><div><h2 id="standings-title">' + escapeHTML(standing.league || '积分榜') + '</h2><p>' + [standing.season, standing.sport].filter(function (value) { return !!value; }).map(escapeHTML).join(' · ') + '</p></div></div>' + tabsHTML + table + '</section>';
   }
   function loadStandings(leagueSlug, restoreFocus) {
     var request = ++standingsRequest;
@@ -464,6 +465,7 @@
       var data = response && response.data || {};
       standingsLeague = String(data.standing && data.standing.leagueSlug || standingsLeague);
       content.innerHTML = standingsMarkup(data);
+      watchTeamLogos(content);
       content.querySelectorAll('[data-standing-league]').forEach(function (button) { button.addEventListener('click', function () { loadStandings(button.getAttribute('data-standing-league'), button.getAttribute('data-focus')); }); });
       if (shouldFocus && !focusById(restoreFocus)) {
         var firstStandingRow = content.querySelector('.standing-row');

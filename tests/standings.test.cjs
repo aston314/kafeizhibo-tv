@@ -75,6 +75,20 @@ test('football keeps nine columns and zero scores, with upstream strings escaped
   assert.ok(!html.includes('standing-group-row'));
   assert.match(html, /class="standing-goals">0\/1<\/td>/);
   assert.match(html, /role="region" aria-label="&lt;script&gt;球队列表"/);
+  assert.match(html, /<p>足球<\/p>/);
+});
+
+test('football preserves comparison groups, repeated teams, and missing statistics', () => {
+  const html = harness().markup({ tabs: Array.from({ length: 25 }, (_, i) => ({ leagueSlug: `league-${i}`, league: `联赛${i}` })),
+    standing: { league: '世界杯', sport: '足球', rows: [
+      { group: 'A组', rank: 3, team: '同一球队', played: 3, points: 0 },
+      { group: '最佳第三名比较', rank: 1, team: '同一球队', played: 3 }
+    ] } });
+  assert.equal((html.match(/role="tab"/g) || []).length, 25);
+  assert.equal((html.match(/class="standing-group-row"/g) || []).length, 2);
+  assert.equal((html.match(/同一球队/g) || []).length, 2);
+  assert.match(html, /standing-points">0<\/td>/);
+  assert.match(html, /standing-points"><\/td>/);
 });
 
 test('fresh standings entry focuses the first team row after loading', () => {

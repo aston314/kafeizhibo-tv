@@ -288,7 +288,7 @@ func TestStandingsRemainIndependentFromLiveSources(t *testing.T) {
 		data := asMap(payload["data"])
 		standing := asMap(data["standing"])
 		rows := asSlice(standing["rows"])
-		if len(asSlice(data["tabs"])) != 1 || len(rows) != 1 || firstString(asMap(rows[0]), "team") != "马刺" {
+		if len(asSlice(data["tabs"])) != len(standingsTabs()) || len(rows) != 1 || firstString(asMap(rows[0]), "team") != "马刺" {
 			t.Fatalf("standings data=%v", data)
 		}
 	}

@@ -11,6 +11,8 @@ type Config struct {
 	VersionCode       int    `json:"versionCode"`
 	Upstream          string `json:"upstream"`
 	StandingsUpstream string `json:"standingsUpstream"`
+	OneFootballFeed   string `json:"oneFootballFeed"`
+	OneFootballSite   string `json:"oneFootballSite"`
 	RaketUpstream     string `json:"raketUpstream"`
 	HiqiuUpstream     string `json:"hiqiuUpstream"`
 	UpdateManifest    string `json:"updateManifest"`
@@ -27,6 +29,8 @@ func Load() Config {
 		VersionCode:       39,
 		Upstream:          envOr("KAFEI_UPSTREAM", "https://kafeizhibo.cc"),
 		StandingsUpstream: standingsUpstream,
+		OneFootballFeed:   envOr("ONEFOOTBALL_FEED", "https://feedmonster.onefootball.com"),
+		OneFootballSite:   envOr("ONEFOOTBALL_SITE", "https://onefootball.com"),
 		RaketUpstream:     envOr("RAKET_UPSTREAM", "https://rakettv.win"),
 		HiqiuUpstream:     envOr("HIQIU_UPSTREAM", "https://hiqiu.app"),
 		UpdateManifest:    envOr("UPDATE_MANIFEST_URL", "https://github.com/aston314/kafeizhibo-tv/releases/latest/download/update.json"),
