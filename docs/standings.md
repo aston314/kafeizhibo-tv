@@ -1,6 +1,6 @@
 # 积分榜
 
-侧栏积分榜独立于直播来源。足球使用 OneFootball，NBA、CBA 保留西西积分来源；打开页面只请求当前联赛，目录不依赖任何一个来源成功返回。
+侧栏积分榜独立于直播来源。足球优先使用 OneFootball，NBA、CBA 保留西西积分来源；打开页面只请求当前联赛，目录不依赖任何一个来源成功返回。
 
 ## OneFootball 接口证据
 
@@ -51,7 +51,7 @@ GET `https://www.xixizb.com/api/v1/standings/page?leagueSlug=nba` 或 `cba`。20
 
 ## Go 服务与缓存
 
-统一入口 `/api/v2/standings?source=standings&leagueSlug=...`，默认 `premier-league`。共 25 个入口；未知联赛返回 404，失败响应支持原联赛重试。来源配置在 `app.json/product.go`：`ONEFOOTBALL_FEED`、`ONEFOOTBALL_SITE`、原 `STANDINGS_UPSTREAM`（篮球）。
+统一入口 `/api/v2/standings?source=standings&leagueSlug=...`，默认 `premier-league`。共 25 个入口；未知联赛返回 404，失败响应保留全部联赛目录，支持原联赛重试和切换其他联赛。来源配置在 `app.json/product.go`：`ONEFOOTBALL_FEED`、`ONEFOOTBALL_SITE`、原 `STANDINGS_UPSTREAM`（篮球）。
 
 OneFootball JSON、官网 HTML、篮球以及直播分别使用连接池。官网赛季查询单独限制 2 秒，成功缓存 6 小时；失败使用已验证编号并缓存 5 分钟，避免每次重复等待。表格采用现有有界元数据流程：30 秒新鲜缓存、额外 5 分钟可用旧数据，旧数据立即显示并在后台刷新；响应联赛与结构验证通过后才入缓存。缓存键包含来源、联赛、赛季和地址，共享缓存最多 128 项。
 
@@ -68,3 +68,12 @@ OneFootball JSON、官网 HTML、篮球以及直播分别使用连接池。官�
 - 960×540、1280×720、1920×1080 的桌面和 Android UA 浏览器共 6 种场景通过：25 个入口可达、末行滚动、侧栏往返、分组和鼠标操作。Go race、JS 行为测试、语法与项目契约检查通过。
 
 本次只确认来源响应及字段映射，未独立审计官方统计准确性或长期可用率，也尚未进行此改动的 Android 6 真机验证。
+
+
+## 117 真机网络恢复（0.1.40）
+
+0.1.39 正式 APK 在 Shield 117 上连接 OneFootball 后收到 CDN Access Denied HTML；同一应用的 NBA 请求成功。开发机使用 fake-IP 路线，不能用其 200 响应推断电视直连正常。
+
+OneFootball 失败时，仅对西西具有对应联赛的英超、西甲、德甲、意甲、法甲、欧冠、欧联、沙特联、美职联尝试备用读取；严格校验所选联赛和 rows 数组后才缓存。保留队标与原始统计，不借用其他联赛，也不伪造无备用联赛的数据。导航取消后不启动备用请求。所有来源失败仍返回完整目录，失败页支持联赛切换、重试及遥控器与侧栏往返。
+
+Go 默认配置直接嵌入 app.json，保持 /health 与 Android 包版本一致；环境变量覆盖方式保留。

@@ -94,6 +94,7 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .standings-tab.is-active { background:#ff7a1a; color:#1a0d02; }
 .standings-table-wrap { flex:1 1 auto; min-height:0; width:100%; overflow:auto; border:1px solid #2a3236; border-radius:.65em; background:#181d20; scrollbar-width:none; }
 .standings-table-wrap::-webkit-scrollbar { display:none; }
+.standings-page > .standings-error { flex:1 1 auto; min-height:0; }
 .standings-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; color:#dce2e2; font-size:.88em; }
 .standings-table th, .standings-table td { padding:.56em .28em; border-bottom:1px solid #2a3236; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .standings-table thead th { position:sticky; top:0; z-index:3; color:#aeb7ba; background:#20272b; font-size:.86em; font-weight:700; }

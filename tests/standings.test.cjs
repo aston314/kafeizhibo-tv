@@ -135,3 +135,19 @@ test('failed NBA request retries NBA and an error cannot steal focus from the si
   h.requests[1].callback(null, { data: nba() });
   assert.equal(h.firstStandingRow.focused, true);
 });
+
+test('failed football keeps league choices, escapes error text, and permits retry', () => {
+  const h = harness();
+  h.load('premier-league');
+  const error = new Error('<unavailable>');
+  error.data = { tabs: [{ leagueSlug: 'premier-league', league: '英超' }, { leagueSlug: 'nba', league: 'NBA' }] };
+  h.requests[0].callback(error);
+  assert.equal((h.content.innerHTML.match(/role="tab"/g) || []).length, 2);
+  assert.match(h.content.innerHTML, /data-focus="standing-nba"/);
+  assert.match(h.content.innerHTML, /&lt;unavailable&gt;/);
+  assert.equal(h.focused.at(-1), 'retry');
+  h.retry.click();
+  assert.equal(h.requests[1].params.leagueSlug, 'premier-league');
+  h.requests[1].callback(new Error('网络连接失败'));
+  assert.equal((h.content.innerHTML.match(/role="tab"/g) || []).length, 2);
+});

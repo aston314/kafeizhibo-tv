@@ -123,8 +123,11 @@ func (s *Server) standings(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if competition, ok := findFootballCompetition(league); ok {
 		data, stale, err := s.onefootballStandings(ctx, competition)
+		if err != nil && ctx.Err() == nil && hasLegacyFootballStandings(league) {
+			data, stale, err = s.legacyStandings(ctx, league)
+		}
 		if err != nil {
-			writeUpstreamError(w, "standings", err)
+			writeStandingsError(w, league, err)
 			return
 		}
 		if stale {
@@ -137,19 +140,45 @@ func (s *Server) standings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown standings league", http.StatusNotFound)
 		return
 	}
-	query := url.Values{"leagueSlug": {league}}
-	body, _, err := s.fetchSource(ctx, "standings", "/api/v1/standings/page", query, true)
+	data, stale, err := s.legacyStandings(ctx, league)
 	if err != nil {
-		writeUpstreamError(w, "standings", err)
+		writeStandingsError(w, league, err)
 		return
+	}
+	if stale {
+		w.Header().Set("X-KafeiTV-Cache", "stale")
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "code": 0, "data": data})
+}
+
+func hasLegacyFootballStandings(league string) bool {
+	switch league {
+	case "premier-league", "laliga", "bundesliga", "serie-a", "ligue-1", "champions-league", "europa-league", "saudi-professional-league", "mls":
+		return true
+	}
+	return false
+}
+
+func (s *Server) legacyStandings(ctx context.Context, league string) (map[string]interface{}, bool, error) {
+	query := url.Values{"leagueSlug": {league}}
+	body, stale, err := s.fetchSource(ctx, "standings", "/api/v1/standings/page", query, true)
+	if err != nil {
+		return nil, false, err
 	}
 	var payload map[string]interface{}
-	if err := json.Unmarshal(body, &payload); err != nil || firstString(asMap(payload["standing"]), "leagueSlug") != league {
-		http.Error(w, "invalid standings response", http.StatusBadGateway)
-		return
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, false, errors.New("invalid standings response")
 	}
+	standing := asMap(payload["standing"])
+	standing["provider"] = "xixi"
 	payload["tabs"] = standingsTabs()
-	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "code": 0, "data": payload})
+	return payload, stale, nil
+}
+
+func writeStandingsError(w http.ResponseWriter, league string, err error) {
+	status, message := upstreamFailure("standings", err)
+	writeJSON(w, status, map[string]interface{}{"success": false, "code": status, "message": message,
+		"data": map[string]interface{}{"tabs": standingsTabs(), "standing": map[string]interface{}{"leagueSlug": league}}})
 }
 
 func (s *Server) checkForUpdate(w http.ResponseWriter, r *http.Request) {
@@ -526,6 +555,15 @@ func (s *Server) fetchSource(ctx context.Context, source, requestPath string, qu
 				}
 				if _, err := normalizeOnefootball(body, footballCompetition{ID: parts[4]}, competitionSeason{}); err != nil {
 					return nil, false, err
+				}
+			}
+			if source == "standings" && requestPath == "/api/v1/standings/page" {
+				var payload map[string]interface{}
+				if err := json.Unmarshal(body, &payload); err != nil || firstString(asMap(payload["standing"]), "leagueSlug") != query.Get("leagueSlug") {
+					return nil, false, errors.New("invalid standings response")
+				}
+				if _, ok := asMap(payload["standing"])["rows"].([]interface{}); !ok {
+					return nil, false, errors.New("invalid standings rows")
 				}
 			}
 			return body, false, nil

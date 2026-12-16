@@ -222,3 +222,82 @@ func TestOnefootballFailedRefreshKeepsLastValidatedTable(t *testing.T) {
 		t.Fatalf("invalid refresh replaced last validated table: %s", body)
 	}
 }
+
+func TestFootballFallbackValidatesBeforeCachingAndKeepsLeagueChoices(t *testing.T) {
+	for _, invalid := range []string{`{"standing":{"leagueSlug":"laliga","rows":[]}}`, `{"standing":{"leagueSlug":"premier-league"}}`} {
+		t.Run(invalid, func(t *testing.T) {
+			var legacyCalls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/v1/standings/page" {
+					http.Error(w, "Access Denied", http.StatusForbidden)
+					return
+				}
+				if r.URL.Query().Get("leagueSlug") != "premier-league" {
+					t.Errorf("wrong fallback league: %s", r.URL.RawQuery)
+				}
+				if legacyCalls.Add(1) == 1 {
+					fmt.Fprint(w, invalid)
+					return
+				}
+				fmt.Fprint(w, `{"standing":{"leagueSlug":"premier-league","league":"英超","rows":[{"team":"球队","logoPath":"https://example.com/team.png","points":0}]}}`)
+			}))
+			defer upstream.Close()
+			cfg := product.Load()
+			cfg.OneFootballSite, cfg.OneFootballFeed, cfg.StandingsUpstream = upstream.URL, upstream.URL, upstream.URL
+			s := New(cfg, "test", "fallback", false)
+			defer s.Close()
+			request := func() *httptest.ResponseRecorder {
+				response := httptest.NewRecorder()
+				s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v2/standings?leagueSlug=premier-league", nil))
+				return response
+			}
+			failed := request()
+			var envelope struct {
+				Data struct {
+					Tabs []interface{} `json:"tabs"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(failed.Body.Bytes(), &envelope); err != nil || failed.Code != http.StatusBadGateway || len(envelope.Data.Tabs) != 25 {
+				t.Fatalf("failure lost choices: %d %s", failed.Code, failed.Body.String())
+			}
+			response := request()
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"provider":"xixi"`) || !strings.Contains(response.Body.String(), `"points":0`) || legacyCalls.Load() != 2 {
+				t.Fatalf("bad cache or fallback: %d %s calls=%d", response.Code, response.Body.String(), legacyCalls.Load())
+			}
+			if !strings.Contains(response.Body.String(), `"logoPath":"https://example.com/team.png"`) {
+				t.Fatal("fallback dropped logos")
+			}
+		})
+	}
+}
+
+func TestFootballFallbackDoesNotRequestUnavailableLeagueOrCanceledNavigation(t *testing.T) {
+	var legacyCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/standings/page" {
+			legacyCalls.Add(1)
+		}
+		http.Error(w, "Access Denied", http.StatusForbidden)
+	}))
+	defer upstream.Close()
+	cfg := product.Load()
+	cfg.OneFootballSite, cfg.OneFootballFeed, cfg.StandingsUpstream = upstream.URL, upstream.URL, upstream.URL
+	s := New(cfg, "test", "no-fallback", false)
+	defer s.Close()
+	for _, slug := range []string{"afc-asian-cup", "premier-league"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v2/standings?leagueSlug="+slug, nil)
+		if slug == "premier-league" {
+			ctx, cancel := context.WithCancel(req.Context())
+			cancel()
+			req = req.WithContext(ctx)
+		}
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, req)
+		if response.Code == http.StatusOK {
+			t.Fatalf("unexpected success: %s", response.Body.String())
+		}
+	}
+	if legacyCalls.Load() != 0 {
+		t.Fatal("requested an unavailable or canceled fallback")
+	}
+}

@@ -1,6 +1,13 @@
 package kafzitv
 
-import "os"
+import (
+	_ "embed"
+	"encoding/json"
+	"os"
+)
+
+//go:embed app.json
+var productManifest []byte
 
 type Config struct {
 	DataDir           string `json:"-"`
@@ -19,22 +26,19 @@ type Config struct {
 }
 
 func Load() Config {
-	standingsUpstream := envOr("STANDINGS_UPSTREAM", envOr("XIXI_UPSTREAM", "https://www.xixizb.com"))
-	return Config{
-		DataDir:           envOr("KAFEI_DATA_DIR", ""),
-		ProductID:         "sports-live-tv",
-		DisplayName:       "球赛直播",
-		ApplicationID:     "cc.kafeizhibo.tv",
-		VersionName:       "0.1.38",
-		VersionCode:       39,
-		Upstream:          envOr("KAFEI_UPSTREAM", "https://kafeizhibo.cc"),
-		StandingsUpstream: standingsUpstream,
-		OneFootballFeed:   envOr("ONEFOOTBALL_FEED", "https://feedmonster.onefootball.com"),
-		OneFootballSite:   envOr("ONEFOOTBALL_SITE", "https://onefootball.com"),
-		RaketUpstream:     envOr("RAKET_UPSTREAM", "https://rakettv.win"),
-		HiqiuUpstream:     envOr("HIQIU_UPSTREAM", "https://hiqiu.app"),
-		UpdateManifest:    envOr("UPDATE_MANIFEST_URL", "https://github.com/aston314/kafeizhibo-tv/releases/latest/download/update.json"),
+	var cfg Config
+	if err := json.Unmarshal(productManifest, &cfg); err != nil {
+		panic("invalid embedded product manifest: " + err.Error())
 	}
+	cfg.DataDir = envOr("KAFEI_DATA_DIR", "")
+	cfg.Upstream = envOr("KAFEI_UPSTREAM", cfg.Upstream)
+	cfg.StandingsUpstream = envOr("STANDINGS_UPSTREAM", envOr("XIXI_UPSTREAM", cfg.StandingsUpstream))
+	cfg.OneFootballFeed = envOr("ONEFOOTBALL_FEED", cfg.OneFootballFeed)
+	cfg.OneFootballSite = envOr("ONEFOOTBALL_SITE", cfg.OneFootballSite)
+	cfg.RaketUpstream = envOr("RAKET_UPSTREAM", cfg.RaketUpstream)
+	cfg.HiqiuUpstream = envOr("HIQIU_UPSTREAM", cfg.HiqiuUpstream)
+	cfg.UpdateManifest = envOr("UPDATE_MANIFEST_URL", cfg.UpdateManifest)
+	return cfg
 }
 
 func envOr(key, fallback string) string {
