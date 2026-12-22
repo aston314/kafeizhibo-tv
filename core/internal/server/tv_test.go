@@ -42,8 +42,15 @@ func TestTVChannelsAndRoom(t *testing.T) {
 	weishi := weishiChannels[0]
 	weishiRoomResponse := httptest.NewRecorder()
 	s.ServeHTTP(weishiRoomResponse, httptest.NewRequest(http.MethodGet, "/api/v2/room/tv/"+weishi.ID, nil))
-	if weishiRoomResponse.Code != http.StatusOK || !strings.Contains(weishiRoomResponse.Body.String(), "/api/v2/play/tv/app/"+weishi.ID) {
+	if weishiRoomResponse.Code != http.StatusOK || !strings.Contains(weishiRoomResponse.Body.String(), `"name":"高清直播"`) ||
+		!strings.Contains(weishiRoomResponse.Body.String(), "/api/v2/play/tv/cdrm/"+weishi.ID) {
 		t.Fatalf("satellite room status=%d body=%s", weishiRoomResponse.Code, weishiRoomResponse.Body.String())
+	}
+	if strings.Contains(weishiRoomResponse.Body.String(), "/api/v2/play/tv/web/") ||
+		strings.Contains(weishiRoomResponse.Body.String(), "/api/v2/play/tv/app/") ||
+		strings.Contains(weishiRoomResponse.Body.String(), "央视频解密线路") ||
+		strings.Contains(weishiRoomResponse.Body.String(), "央视频源") {
+		t.Fatalf("satellite room exposes an obsolete source: %s", weishiRoomResponse.Body.String())
 	}
 
 	unknownResponse := httptest.NewRecorder()

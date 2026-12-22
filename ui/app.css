@@ -128,8 +128,13 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .tv-channel-mark { position:absolute; z-index:1; top:50%; left:50%; display:flex; align-items:center; transform:translate(-50%,-50%); color:#f1f3f2; }
 .tv-channel-mark span { font-size:1.05em; font-weight:800; letter-spacing:.02em; }
 .tv-channel-mark strong { margin-left:.2em; color:#ff7a1a; font-size:2.4em; line-height:1; font-weight:800; }
-.tv-channel-info { min-height:3.35em; padding:.72em .9em; display:flex; align-items:center; }
-.tv-channel-info > strong { display:block; overflow:hidden; font-size:.96em; line-height:1.35; text-overflow:ellipsis; white-space:nowrap; }
+.tv-channel-mark span, .tv-channel-mark strong { white-space:nowrap; }
+.tv-channel-mark.has-logo { width:100%; height:100%; justify-content:center; }
+.tv-channel-mark.has-logo .tv-channel-fallback { display:none; }
+.tv-channel-logo { display:block; width:4.6em; height:4.6em; max-width:70%; max-height:72%; object-fit:contain; filter:drop-shadow(0 .12em .35em rgba(0,0,0,.38)); }
+.tv-channel-fallback { display:inline-flex; min-width:3em; min-height:2.5em; align-items:center; justify-content:center; padding:.4em .6em; border:1px solid #596368; border-radius:.6em; background:#263035; color:#f1f3f2; font-size:.96em !important; font-weight:800; letter-spacing:.06em; white-space:nowrap; }
+.tv-channel-info { min-height:3.55em; padding:.48em .8em; display:flex; align-items:center; }
+.tv-channel-info > strong { display:block; max-height:2.64em; overflow:hidden; font-size:.92em; line-height:1.32; }
 .card-art { position:relative; height:0; padding-top:56.25%; overflow:hidden; border-radius:.8em .8em 0 0; background-clip:padding-box; background-color:#174d5b; background-image:linear-gradient(122deg,#174d5b 0%,#174d5b 48.5%,#262d39 48.5%,#262d39 50.5%,#754337 50.5%,#754337 100%); background-size:cover; }
 .card-art.has-team-logos { padding-top:61%; }
 .card-art:after { content:""; position:absolute; left:0; right:0; bottom:0; height:45%; background:linear-gradient(transparent,rgba(0,0,0,.7)); }

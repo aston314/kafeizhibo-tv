@@ -30,6 +30,7 @@ type tvChannel struct {
 	Name   string `json:"name"`
 	Number string `json:"number"`
 	Group  string `json:"group"`
+	Logo   string `json:"logo,omitempty"`
 	PID    string `json:"-"`
 	Cnlid  string `json:"-"`
 }
@@ -77,9 +78,9 @@ func (s *Server) tvRoom(w http.ResponseWriter, _ *http.Request, id string) {
 		signals = append(signals, map[string]interface{}{
 			"name": "央视频高清", "resolve": "/api/v2/play/tv/hd/" + url.PathEscape(channel.ID),
 		})
-	} else if channel.PID != "" && channel.Cnlid != "" {
+	} else if channel.Group == "卫视直播" && channel.PID != "" && channel.Cnlid != "" {
 		signals = append(signals, map[string]interface{}{
-			"name": "央视频源", "resolve": "/api/v2/play/tv/app/" + url.PathEscape(channel.ID),
+			"name": "高清直播", "resolve": "/api/v2/play/tv/cdrm/" + url.PathEscape(channel.ID),
 		})
 	}
 	if channel.Group != "卫视直播" {
@@ -130,6 +131,82 @@ func (s *Server) tvAppPlay(w http.ResponseWriter, r *http.Request, id string) {
 	writeJSON(w, http.StatusBadGateway, map[string]interface{}{
 		"success": false, "code": http.StatusBadGateway,
 		"message": "卫视线路暂时不可用，请重试",
+	})
+}
+
+func (s *Server) tvCDRMPlay(w http.ResponseWriter, r *http.Request, id string) {
+	channel, ok := findTVChannel(id)
+	if !ok || channel.Group != "卫视直播" || channel.PID == "" || channel.Cnlid == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if s.fixture {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": true, "data": map[string]interface{}{
+				"url": "https://test.invalid/tv/weishi-cdrm.m3u8", "kind": "hls-local", "status": "live",
+			},
+		})
+		return
+	}
+	definition := r.URL.Query().Get("defn")
+	if definition == "" {
+		definition = "fhd"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	stream, err := resolveYSPCDRM(ctx, s.ysp.client, channel.PID, channel.Cnlid, definition)
+	if err == nil {
+		var local string
+		local, err = s.createCCTVMediaSessionWithOptions(stream.url, stream.headers, true)
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"success": true, "code": 0,
+				"data": map[string]interface{}{"url": local, "kind": "hls-local", "status": "live"},
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+		"success": false, "code": http.StatusBadGateway,
+		"message": "央视频解密线路暂时不可用，请重试",
+	})
+}
+
+func (s *Server) tvWebPlay(w http.ResponseWriter, r *http.Request, id string) {
+	channel, ok := findTVChannel(id)
+	if !ok || channel.Group != "卫视直播" || channel.PID == "" || channel.Cnlid == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if s.fixture {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": true, "data": map[string]interface{}{
+				"url": "https://test.invalid/tv/weishi-web.m3u8", "kind": "hls-local", "status": "live",
+			},
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	definition := r.URL.Query().Get("defn")
+	if definition == "" {
+		definition = "fhd"
+	}
+	stream, err := s.ysp.resolveWebDefinition(ctx, channel.PID, channel.Cnlid, definition)
+	if err == nil {
+		var local string
+		local, err = s.createCCTVMediaSessionWithOptions(stream.url, stream.headers, true)
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"success": true, "code": 0,
+				"data": map[string]interface{}{"url": local, "kind": "hls-local", "status": "live"},
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+		"success": false, "code": http.StatusBadGateway,
+		"message": "卫视网页线路暂时不可用，请重试",
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestYSPAppParametersSignSatelliteIDs(t *testing.T) {
@@ -108,7 +109,9 @@ func TestLiveYSPAppResolverSmoke(t *testing.T) {
 	}
 	resolver := newYSPResolver(t.TempDir())
 	defer resolver.close()
-	stream, err := resolver.resolveApp(context.Background(), channel.PID, channel.Cnlid)
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+	stream, err := resolver.resolveApp(ctx, channel.PID, channel.Cnlid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,27 +119,48 @@ func TestLiveYSPAppResolverSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := http.NewRequest(http.MethodGet, stream.url, nil)
-	if err != nil {
-		t.Fatal(err)
+	requestURL := parsed
+	var playlist []byte
+	for depth := 0; depth < 3; depth++ {
+		playlist, err = liveYSPFetch(ctx, resolver.client, requestURL, stream.headers)
+		if err != nil {
+			t.Fatalf("official stream host=%s failed to load playlist: %v", requestURL.Hostname(), err)
+		}
+		if !strings.HasPrefix(strings.TrimSpace(string(playlist)), "#EXTM3U") {
+			t.Fatalf("official stream host=%s did not return an HLS playlist", requestURL.Hostname())
+		}
+		resource, variant := firstYSPPlaylistResource(string(playlist), requestURL)
+		if resource == nil {
+			t.Fatalf("official stream host=%s playlist had no media resource", requestURL.Hostname())
+		}
+		if variant || strings.HasSuffix(strings.ToLower(resource.Path), ".m3u8") {
+			requestURL = resource
+			continue
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, resource.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header = stream.headers.Clone()
+		request.Header.Set("Accept", "*/*")
+		request.Header.Set("Accept-Encoding", "identity")
+		response, err := resolver.client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prefix := make([]byte, 1024)
+		n, readErr := response.Body.Read(prefix)
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+			t.Fatalf("official stream host=%s first segment returned HTTP %d", resource.Hostname(), response.StatusCode)
+		}
+		if n == 0 && readErr != io.EOF {
+			t.Fatalf("official stream host=%s first segment was empty", resource.Hostname())
+		}
+		t.Logf("official app route returned an HLS playlist and first media segment from %s", parsed.Hostname())
+		return
 	}
-	request.Header = stream.headers.Clone()
-	request.Header.Set("Accept", "*/*")
-	request.Header.Set("Accept-Encoding", "identity")
-	response, err := resolver.client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	prefix := make([]byte, 256)
-	n, readErr := response.Body.Read(prefix)
-	if readErr != nil && readErr != io.EOF {
-		t.Fatal(readErr)
-	}
-	if response.StatusCode != http.StatusOK || !strings.Contains(string(prefix[:n]), "#EXTM3U") {
-		t.Fatalf("official stream host=%s status=%d did not return an HLS playlist", parsed.Host, response.StatusCode)
-	}
-	t.Logf("official satellite endpoint returned an HLS playlist from %s", parsed.Host)
+	t.Fatal("official app route HLS nesting exceeded three playlists")
 }
 
 func TestLiveYSPAllSatelliteChannelAccess(t *testing.T) {

@@ -66,6 +66,9 @@ type yspStream struct {
 type yspResolver struct {
 	gate             chan struct{}
 	client           *http.Client
+	webMu            sync.Mutex
+	webWASM          []byte
+	webWASMExpires   time.Time
 	dataDir          string
 	device           *yspDevice
 	uid              string

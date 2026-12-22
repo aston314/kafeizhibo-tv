@@ -56,11 +56,25 @@ test('TV channel card escapes names and routes into the shared player', () => {
   assert.doesNotMatch(html, /观看直播|tv-channel-action|tv-channel-badge|tv-channel-network|电视直播<\/span>|中央广播电视总台/);
 });
 
-test('satellite cards use a TV label and route into the shared player', () => {
+test('satellite cards use a compact artwork fallback instead of stretching the station name', () => {
   const html = harness().card({ id: 'weishi-600002475', group: '卫视直播', number: '湖南', name: '湖南卫视' });
-  assert.match(html, /<span>卫视<\/span>/);
+  assert.match(html, /class="tv-channel-fallback"[^>]*>卫视<\/span>/);
+  assert.doesNotMatch(html, /<strong[^>]*>湖南<\/strong>/);
   assert.match(html, /data-room="weishi-600002475"/);
   assert.match(html, /湖南卫视/);
+});
+
+test('satellite cards render the station logo with a compact fallback', () => {
+  const html = harness().card({
+    id: 'weishi-600002475',
+    group: '卫视直播',
+    number: '湖南',
+    name: '湖南卫视',
+    logo: 'https://resources.yangshipin.cn/assets/oms/image/test.png'
+  });
+  assert.match(html, /class="tv-channel-mark has-logo"/);
+  assert.match(html, /class="tv-channel-logo" src="https:\/\/resources\.yangshipin\.cn\/assets\/oms\/image\/test\.png"/);
+  assert.match(html, /class="tv-channel-fallback"[^>]*>卫视<\/span>/);
 });
 
 test('TV sidebar route is available and restores its saved page and focus', () => {

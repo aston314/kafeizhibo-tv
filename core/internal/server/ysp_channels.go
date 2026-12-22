@@ -3,6 +3,7 @@ package server
 import (
 	_ "embed"
 	"encoding/json"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -15,6 +16,7 @@ type yspChannelSnapshot struct {
 	PID   string `json:"pid"`
 	Cnlid string `json:"cnlid"`
 	Type  string `json:"type"`
+	Logo  string `json:"logo"`
 }
 
 type yspChannelSnapshotFile struct {
@@ -43,15 +45,26 @@ func loadWeishiChannels() []tvChannel {
 		if strings.HasSuffix(name, "频道") {
 			number = "教育1"
 		}
+		logo := ""
+		if validYSPLogoURL(item.Logo) {
+			logo = item.Logo
+		}
 		channels = append(channels, tvChannel{
 			ID: "weishi-" + item.PID, Name: name, Number: number,
-			Group: "卫视直播", PID: item.PID, Cnlid: item.Cnlid,
+			Group: "卫视直播", Logo: logo, PID: item.PID, Cnlid: item.Cnlid,
 		})
 	}
 	if len(channels) == 0 {
 		panic("embedded Yangshipin satellite snapshot has no channels")
 	}
 	return channels
+}
+
+func validYSPLogoURL(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Scheme == "https" &&
+		strings.EqualFold(parsed.Hostname(), "resources.yangshipin.cn") &&
+		parsed.User == nil && strings.HasPrefix(parsed.Path, "/assets/oms/image/")
 }
 
 func allTVChannels() []tvChannel {

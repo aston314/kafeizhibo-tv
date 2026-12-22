@@ -671,8 +671,13 @@
     var id = String(channel.id || '');
     var number = String(channel.number || '');
     var name = String(channel.name || id);
-    var brand = channel.group === '卫视直播' ? '卫视' : 'CCTV';
-    return '<button class="tv-channel-card focusable" data-focus="tv-card-' + escapeHTML(id) + '" data-source="tv" data-room="' + escapeHTML(id) + '" data-match="' + escapeHTML(id) + '" data-kind="live" data-title="' + escapeHTML(name) + '" aria-label="播放' + escapeHTML(name) + '"><div class="tv-channel-art"><div class="tv-channel-mark"><span>' + escapeHTML(brand) + '</span><strong>' + escapeHTML(number) + '</strong></div></div><div class="tv-channel-info"><strong>' + escapeHTML(name) + '</strong></div></button>';
+    var satellite = channel.group === '卫视直播';
+    var mark = satellite
+      ? (channel.logo
+        ? '<img class="tv-channel-logo" src="' + escapeHTML(channel.logo) + '" alt="" aria-hidden="true"><span class="tv-channel-fallback" aria-hidden="true">卫视</span>'
+        : '<span class="tv-channel-fallback" aria-hidden="true">卫视</span>')
+      : '<span>CCTV</span><strong>' + escapeHTML(number) + '</strong>';
+    return '<button class="tv-channel-card focusable' + (satellite ? ' is-satellite' : '') + '" data-focus="tv-card-' + escapeHTML(id) + '" data-source="tv" data-room="' + escapeHTML(id) + '" data-match="' + escapeHTML(id) + '" data-kind="live" data-title="' + escapeHTML(name) + '" aria-label="播放' + escapeHTML(name) + '"><div class="tv-channel-art"><div class="tv-channel-mark' + (satellite && channel.logo ? ' has-logo' : '') + '">' + mark + '</div></div><div class="tv-channel-info"><strong>' + escapeHTML(name) + '</strong></div></button>';
   }
   function loadTVChannels(request, previousFocus) {
     renderState('正在加载', '正在获取电视直播频道…', false);
@@ -701,6 +706,12 @@
         return '<section class="feed-section tv-feed"><div class="section-head"><h2 class="section-title">' + escapeHTML(group.title) + '</h2><span class="section-note">' + group.channels.length + ' 个频道</span></div><div class="card-grid tv-channel-grid">' + group.channels.map(tvChannelCard).join('') + '</div></section>';
       }).join('');
       content.querySelectorAll('.tv-channel-card').forEach(function (card) { card.addEventListener('click', function () { openRoom(card); }); });
+      content.querySelectorAll('.tv-channel-logo').forEach(function (image) {
+        image.addEventListener('error', function () {
+          image.style.display = 'none';
+          if (image.parentNode && image.parentNode.classList) image.parentNode.classList.remove('has-logo');
+        });
+      });
       restoreFeedFocus(previousFocus);
     });
   }
