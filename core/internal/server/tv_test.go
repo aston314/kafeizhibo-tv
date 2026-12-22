@@ -29,8 +29,8 @@ func TestTVChannelsAndRoom(t *testing.T) {
 	if err := json.Unmarshal(channelsResponse.Body.Bytes(), &channelsPayload); err != nil {
 		t.Fatal(err)
 	}
-	if len(channelsPayload.Data.Channels) != len(cctvChannels) {
-		t.Fatalf("channel count=%d want=%d", len(channelsPayload.Data.Channels), len(cctvChannels))
+	if len(channelsPayload.Data.Channels) != len(cctvChannels)+len(weishiChannels) {
+		t.Fatalf("channel count=%d want=%d", len(channelsPayload.Data.Channels), len(cctvChannels)+len(weishiChannels))
 	}
 
 	roomResponse := httptest.NewRecorder()
@@ -39,10 +39,53 @@ func TestTVChannelsAndRoom(t *testing.T) {
 		t.Fatalf("room status=%d body=%s", roomResponse.Code, roomResponse.Body.String())
 	}
 
+	weishi := weishiChannels[0]
+	weishiRoomResponse := httptest.NewRecorder()
+	s.ServeHTTP(weishiRoomResponse, httptest.NewRequest(http.MethodGet, "/api/v2/room/tv/"+weishi.ID, nil))
+	if weishiRoomResponse.Code != http.StatusOK || !strings.Contains(weishiRoomResponse.Body.String(), "/api/v2/play/tv/app/"+weishi.ID) {
+		t.Fatalf("satellite room status=%d body=%s", weishiRoomResponse.Code, weishiRoomResponse.Body.String())
+	}
+
 	unknownResponse := httptest.NewRecorder()
 	s.ServeHTTP(unknownResponse, httptest.NewRequest(http.MethodGet, "/api/v2/room/tv/not-a-channel", nil))
 	if unknownResponse.Code != http.StatusNotFound {
 		t.Fatalf("unknown channel status=%d", unknownResponse.Code)
+	}
+}
+
+func TestTVAppPlaybackUsesYangshipinAppResolver(t *testing.T) {
+	s := New(product.Load(), "test", "tv-app-playback", false)
+	s.ysp.client = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.Method != http.MethodGet || request.URL.Host != "bkliveinfo.ysp.cctv.cn" ||
+			request.URL.Query().Get("livepid") != weishiChannels[0].PID ||
+			request.URL.Query().Get("cnlid") != weishiChannels[0].Cnlid {
+			t.Errorf("unexpected satellite request: %s %s", request.Method, request.URL.Redacted())
+		}
+		body := `{"iretcode":0,"playurl":"https://live.cctv.cn/satellite/index.m3u8","http_header":{"UID":"test-device"}}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+	})}
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v2/play/tv/app/"+weishiChannels[0].ID, nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"kind":"hls-local"`) {
+		t.Fatalf("satellite playback status=%d body=%s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Data struct {
+			URL string `json:"url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(strings.TrimPrefix(payload.Data.URL, "/media/cctv/"), "/")
+	if len(parts) != 2 || parts[1] != "manifest" {
+		t.Fatalf("expected local HLS manifest URL, got %q", payload.Data.URL)
+	}
+	manifest, headers, passthrough, ok := s.cctvAssetRequest(parts[0], parts[1])
+	if !ok || manifest != "https://live.cctv.cn/satellite/index.m3u8" ||
+		headers.Get("UID") != "test-device" || !passthrough {
+		t.Fatalf("unexpected satellite media session: manifest=%q headers=%v passthrough=%t ok=%t",
+			manifest, headers, passthrough, ok)
 	}
 }
 

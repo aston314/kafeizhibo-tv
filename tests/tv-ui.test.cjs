@@ -35,11 +35,14 @@ test('TV page loads its own channels and restores focus from the sidebar', () =>
   assert.equal(h.requests[0].path, '/api/v2/tv/channels');
   h.requests[0].done(null, { data: { channels: [
     { id: 'cctv5', number: '5', name: 'CCTV-5 体育' },
-    { id: 'cctv5plus', number: '5+', name: 'CCTV-5+ 体育赛事' }
+    { id: 'cctv5plus', number: '5+', name: 'CCTV-5+ 体育赛事' },
+    { id: 'weishi-600002475', group: '卫视直播', number: '湖南', name: '湖南卫视' }
   ] } });
   assert.match(h.content.innerHTML, /央视直播/);
+  assert.match(h.content.innerHTML, /卫视直播/);
   assert.match(h.content.innerHTML, /CCTV-5 体育/);
   assert.match(h.content.innerHTML, /CCTV-5\+ 体育赛事/);
+  assert.match(h.content.innerHTML, /湖南卫视/);
   assert.deepEqual(h.restored, ['nav-tv']);
   assert.equal(h.window.connection, true);
 });
@@ -51,6 +54,13 @@ test('TV channel card escapes names and routes into the shared player', () => {
   assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>/);
   assert.doesNotMatch(html, /观看直播|tv-channel-action|tv-channel-badge|tv-channel-network|电视直播<\/span>|中央广播电视总台/);
+});
+
+test('satellite cards use a TV label and route into the shared player', () => {
+  const html = harness().card({ id: 'weishi-600002475', group: '卫视直播', number: '湖南', name: '湖南卫视' });
+  assert.match(html, /<span>卫视<\/span>/);
+  assert.match(html, /data-room="weishi-600002475"/);
+  assert.match(html, /湖南卫视/);
 });
 
 test('TV sidebar route is available and restores its saved page and focus', () => {

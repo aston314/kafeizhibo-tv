@@ -776,6 +776,10 @@ func (s *Server) resolvePlayback(w http.ResponseWriter, r *http.Request) {
 		s.tvHDPlay(w, r, parts[2])
 		return
 	}
+	if len(parts) == 3 && parts[0] == "tv" && parts[1] == "app" {
+		s.tvAppPlay(w, r, parts[2])
+		return
+	}
 	if len(parts) == 3 && parts[0] == "tv" && parts[1] == "live" {
 		s.tvPlay(w, r, parts[2])
 		return

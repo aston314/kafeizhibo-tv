@@ -29,6 +29,9 @@ type tvChannel struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Number string `json:"number"`
+	Group  string `json:"group"`
+	PID    string `json:"-"`
+	Cnlid  string `json:"-"`
 }
 
 var cctvChannels = []tvChannel{
@@ -55,7 +58,7 @@ var cctvChannels = []tvChannel{
 }
 
 func (s *Server) tvChannels(w http.ResponseWriter, _ *http.Request) {
-	channels := append([]tvChannel(nil), cctvChannels...)
+	channels := allTVChannels()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"code":    0,
@@ -64,7 +67,7 @@ func (s *Server) tvChannels(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) tvRoom(w http.ResponseWriter, _ *http.Request, id string) {
-	channel, ok := findCCTVChannel(id)
+	channel, ok := findTVChannel(id)
 	if !ok {
 		http.Error(w, "unknown TV channel", http.StatusNotFound)
 		return
@@ -74,10 +77,16 @@ func (s *Server) tvRoom(w http.ResponseWriter, _ *http.Request, id string) {
 		signals = append(signals, map[string]interface{}{
 			"name": "央视频高清", "resolve": "/api/v2/play/tv/hd/" + url.PathEscape(channel.ID),
 		})
+	} else if channel.PID != "" && channel.Cnlid != "" {
+		signals = append(signals, map[string]interface{}{
+			"name": "央视频源", "resolve": "/api/v2/play/tv/app/" + url.PathEscape(channel.ID),
+		})
 	}
-	signals = append(signals, map[string]interface{}{
-		"name": "央视原线路", "resolve": "/api/v2/play/tv/live/" + url.PathEscape(channel.ID),
-	})
+	if channel.Group != "卫视直播" {
+		signals = append(signals, map[string]interface{}{
+			"name": "央视原线路", "resolve": "/api/v2/play/tv/live/" + url.PathEscape(channel.ID),
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"code":    0,
@@ -87,6 +96,40 @@ func (s *Server) tvRoom(w http.ResponseWriter, _ *http.Request, id string) {
 			"title":   channel.Name,
 			"signals": signals,
 		},
+	})
+}
+
+func (s *Server) tvAppPlay(w http.ResponseWriter, r *http.Request, id string) {
+	channel, ok := findTVChannel(id)
+	if !ok || channel.Group != "卫视直播" || channel.PID == "" || channel.Cnlid == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if s.fixture {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": true, "data": map[string]interface{}{
+				"url": "https://test.invalid/tv/weishi.m3u8", "kind": "hls-local", "status": "live",
+			},
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	stream, err := s.ysp.resolveApp(ctx, channel.PID, channel.Cnlid)
+	if err == nil {
+		var local string
+		local, err = s.createCCTVMediaSessionWithOptions(stream.url, stream.headers, true)
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"success": true, "code": 0,
+				"data": map[string]interface{}{"url": local, "kind": "hls-local", "status": "live"},
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+		"success": false, "code": http.StatusBadGateway,
+		"message": "卫视线路暂时不可用，请重试",
 	})
 }
 

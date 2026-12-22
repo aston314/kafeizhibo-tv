@@ -139,7 +139,7 @@ func (s *Server) tvMedia(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "range requests are not supported for CCTV media", http.StatusRequestedRangeNotSatisfiable)
 		return
 	}
-	if passthrough && s.ysp != nil {
+	if passthrough && s.ysp != nil && headers.Get("APPID") != "" {
 		s.ysp.lastActive.Store(time.Now().Unix())
 	}
 

@@ -671,10 +671,11 @@
     var id = String(channel.id || '');
     var number = String(channel.number || '');
     var name = String(channel.name || id);
-    return '<button class="tv-channel-card focusable" data-focus="tv-card-' + escapeHTML(id) + '" data-source="tv" data-room="' + escapeHTML(id) + '" data-match="' + escapeHTML(id) + '" data-kind="live" data-title="' + escapeHTML(name) + '" aria-label="播放' + escapeHTML(name) + '"><div class="tv-channel-art"><div class="tv-channel-mark"><span>CCTV</span><strong>' + escapeHTML(number) + '</strong></div></div><div class="tv-channel-info"><strong>' + escapeHTML(name) + '</strong></div></button>';
+    var brand = channel.group === '卫视直播' ? '卫视' : 'CCTV';
+    return '<button class="tv-channel-card focusable" data-focus="tv-card-' + escapeHTML(id) + '" data-source="tv" data-room="' + escapeHTML(id) + '" data-match="' + escapeHTML(id) + '" data-kind="live" data-title="' + escapeHTML(name) + '" aria-label="播放' + escapeHTML(name) + '"><div class="tv-channel-art"><div class="tv-channel-mark"><span>' + escapeHTML(brand) + '</span><strong>' + escapeHTML(number) + '</strong></div></div><div class="tv-channel-info"><strong>' + escapeHTML(name) + '</strong></div></button>';
   }
   function loadTVChannels(request, previousFocus) {
-    renderState('正在加载', '正在获取央视直播频道…', false);
+    renderState('正在加载', '正在获取电视直播频道…', false);
     activeFeedRequest = api('/api/v2/tv/channels', function (err, response) {
       if (request !== state.request) return;
       activeFeedRequest = null;
@@ -689,7 +690,16 @@
         renderState('暂无频道', '当前没有可用的电视直播频道。', true, function () { loadPage(); });
         return;
       }
-      content.innerHTML = '<section class="feed-section tv-feed"><div class="section-head"><h2 class="section-title">央视直播</h2><span class="section-note">' + channels.length + ' 个频道</span></div><div class="card-grid tv-channel-grid">' + channels.map(tvChannelCard).join('') + '</div></section>';
+      var groups = [];
+      channels.forEach(function (channel) {
+        var title = String(channel.group || '央视直播');
+        var group = groups.find(function (item) { return item.title === title; });
+        if (!group) { group = { title: title, channels: [] }; groups.push(group); }
+        group.channels.push(channel);
+      });
+      content.innerHTML = groups.map(function (group) {
+        return '<section class="feed-section tv-feed"><div class="section-head"><h2 class="section-title">' + escapeHTML(group.title) + '</h2><span class="section-note">' + group.channels.length + ' 个频道</span></div><div class="card-grid tv-channel-grid">' + group.channels.map(tvChannelCard).join('') + '</div></section>';
+      }).join('');
       content.querySelectorAll('.tv-channel-card').forEach(function (card) { card.addEventListener('click', function () { openRoom(card); }); });
       restoreFeedFocus(previousFocus);
     });
