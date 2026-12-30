@@ -59,3 +59,23 @@ test('explicit download, cancellation and separate install clicks retain setting
   h.update({state:'downloading'});h.download();assert.equal(h.calls.cancel,1);
   h.update({state:'ready'});h.download();assert.equal(h.calls.install,1);
 });
+
+test('download action precedes dynamic release text and stays hidden when not available',()=>{
+  const h=harness();const html=h.markup();
+  assert.ok(html.indexOf('data-focus="settings-check"') < html.indexOf('data-focus="settings-download"'));
+  assert.ok(html.indexOf('data-focus="settings-download"') < html.indexOf('id="settings-release-notes"'));
+  assert.ok(html.indexOf('data-focus="settings-download"') < html.indexOf('id="settings-status"'));
+  h.update({state:'checking',update_available:false});h.refresh();
+  assert.equal(h.element('settings-download').classList.contains('is-visible'),false);
+  h.update({state:'available',update_available:true});h.refresh();
+  assert.equal(h.element('settings-download').classList.contains('is-visible'),true);
+});
+
+test('remote focus uses visible settings controls, not their changing geometry',()=>{
+  const code=fs.readFileSync(path.join(__dirname,'../ui/app.js'),'utf8');
+  const settings=code.slice(code.indexOf("if (current.classList.contains('settings-action')"),code.indexOf("if (current.classList.contains('standings-tab')"));
+  assert.match(settings,/visibleFocusables\(content\)/);
+  assert.match(settings,/settingsTargets\[settingsIndex \+ 1\]/);
+  assert.match(settings,/settingsTargets\[settingsIndex - 1\]/);
+  assert.doesNotMatch(settings,/spatialTarget/);
+});

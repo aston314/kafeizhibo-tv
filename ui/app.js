@@ -371,7 +371,7 @@
     var badge = '<svg id="settings-card-update" class="update-badge" viewBox="0 0 20 20" aria-hidden="true" focusable="false" hidden><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg>';
     var route = window.KafeiUpdate && typeof window.KafeiUpdate.setDirectOnly === 'function'
       ? '<div class="settings-row update-route"><span>更新线路</span><button class="settings-action settings-route focusable" data-action="update-route" data-focus="settings-route" aria-pressed="false">自动选择</button></div>' : '';
-    return '<section class="settings-page" aria-labelledby="settings-title"><div class="settings-card"><h2 id="settings-title">应用设置' + badge + '</h2><div class="settings-row"><span>当前版本</span><strong id="settings-version">' + escapeHTML(state.appVersion || '读取中…') + '</strong></div>' + route + '<button class="settings-action focusable" data-action="check-update" data-focus="settings-check">检查版本更新</button><div id="settings-status" class="settings-status" aria-live="polite">启动、回到前台或每小时检查更新，播放时不打扰。</div><div id="settings-release-notes" class="settings-status settings-release-notes" hidden></div><button id="settings-download" class="settings-download focusable" data-action="download-update" data-focus="settings-download">安装新版本</button></div></section>';
+    return '<section class="settings-page" aria-labelledby="settings-title"><div class="settings-card"><h2 id="settings-title">应用设置' + badge + '</h2><div class="settings-row"><span>当前版本</span><strong id="settings-version">' + escapeHTML(state.appVersion || '读取中…') + '</strong></div>' + route + '<button class="settings-action focusable" data-action="check-update" data-focus="settings-check">检查版本更新</button><button id="settings-download" class="settings-download focusable" data-action="download-update" data-focus="settings-download">下载安装包</button><div id="settings-status" class="settings-status" aria-live="polite">启动、回到前台或每小时检查更新，播放时不打扰。</div><div id="settings-release-notes" class="settings-status settings-release-notes" hidden></div></div></section>';
   }
   function setSettingsStatus(message, kind) {
     var status = document.getElementById('settings-status'); if (!status) return;
@@ -392,8 +392,8 @@
       window.KafeiUpdate.setDirectOnly(route.getAttribute('aria-pressed') !== 'true');
       window.setTimeout(readNativeUpdateStatus, 250);
     });
-    if (!focusById(previousFocus && previousFocus.indexOf('settings-') === 0 ? previousFocus : 'settings-check')) focusById('settings-check');
     readNativeUpdateStatus();
+    if (!focusById(previousFocus && previousFocus.indexOf('settings-') === 0 ? previousFocus : 'settings-check')) focusById('settings-check');
     api('/health', function (err, health) {
       if (err || !health) return;
       state.appVersion = String(health.version || state.appVersion || '');
@@ -873,6 +873,7 @@
   function firstCardId() { var card = content.querySelector('.match-card, .tv-channel-card') || content.querySelector('[data-multi-retry]'); return card ? card.getAttribute('data-focus') : 'nav-' + state.page; }
   function focusTarget(target) {
     if (!target || !target.focus) return false;
+    if (target.classList && target.classList.contains('settings-download') && !target.classList.contains('is-visible')) return false;
     var scrollParents = []; var node = target.parentElement;
     while (node && node !== document.body && node !== document.documentElement) {
       var style = window.getComputedStyle ? window.getComputedStyle(node) : null;
@@ -953,10 +954,19 @@
       return;
     }
     if (current.classList.contains('settings-action') || current.classList.contains('settings-download')) {
-      var settingsTargets = Array.prototype.slice.call(content.querySelectorAll('.settings-action, .settings-download.is-visible'));
-      var settingsNext = spatialTarget(current, settingsTargets, direction);
-      if (settingsNext) { focusTarget(settingsNext); return; }
-      if (direction === 'ArrowLeft' || direction === 'ArrowUp') focusById('nav-settings');
+      // Settings controls are a logical vertical list, independent of the
+      // dynamic release notes, side-aligned route control, and viewport scroll.
+      var settingsTargets = visibleFocusables(content).filter(function (item) {
+        return item.classList.contains('settings-action') || item.classList.contains('settings-download');
+      });
+      var settingsIndex = settingsTargets.indexOf(current);
+      if (direction === 'ArrowDown' && settingsIndex >= 0 && settingsIndex < settingsTargets.length - 1) {
+        focusTarget(settingsTargets[settingsIndex + 1]); return;
+      }
+      if (direction === 'ArrowUp' && settingsIndex > 0) {
+        focusTarget(settingsTargets[settingsIndex - 1]); return;
+      }
+      if (direction === 'ArrowLeft' || (direction === 'ArrowUp' && settingsIndex === 0)) focusById('nav-settings');
       return;
     }
     if (current.classList.contains('standings-tab')) {

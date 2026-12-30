@@ -83,7 +83,7 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .settings-status.is-update { color:#ffd18a; }
 .settings-status.is-error { color:#f4a19a; }
 .settings-download { display:none; margin-top:.8em; padding:.6em 1em; border:0; border-radius:.35em; background:#263237; color:#f1f3f2; font-weight:700; }
-.settings-download.is-visible { display:inline-block; }
+.settings-download.is-visible { display:block; }
 .settings-download:focus, .settings-download:hover { outline:0; box-shadow:0 0 0 3px #0f1214, 0 0 0 6px #ff7a1a; }
 /* Standings owns the remaining right-hand viewport. Only its table scrolls;
    the title, league navigation and season stay visible. */
