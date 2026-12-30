@@ -244,3 +244,16 @@ test('native player reports the active video resolution and ignores stale sessio
   assert.equal(h.resolution.textContent, '1920 × 1080');
   assert.equal(h.resolution.attributes['aria-label'], '视频分辨率 1920×1080');
 });
+
+
+test('primary source and secondary sport selection are independent semantic controls', () => {
+  const h = harness();
+  const html = h.markup();
+  assert.match(html, /source-chip focusable is-selected" aria-pressed="true" data-filter="source" data-source="kafei"/);
+  assert.match(html, /aria-pressed="false" data-filter="source" data-source="hiqiu"/);
+  assert.match(html, /aria-pressed="true" data-filter="category" data-category="all"/);
+  h.state.source='raket'; h.state.category='2';
+  const next=h.markup();
+  assert.match(next,/aria-pressed="true" data-filter="source" data-source="raket"/);
+  assert.match(next,/aria-pressed="true" data-filter="category" data-category="2"/);
+});
