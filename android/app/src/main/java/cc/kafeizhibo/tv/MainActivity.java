@@ -38,7 +38,8 @@ public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService coreWorker = Executors.newSingleThreadExecutor();
     private FrameLayout root; private StartupView startup; private WebView web; private AppUpdater updater; private NativePlayerController nativePlayer;
-    private boolean ready, confirming, bound, connecting, checking, pageNeedsRefresh;
+    private volatile boolean ready, resumed;
+    private boolean confirming, bound, connecting, checking, pageNeedsRefresh;
     private volatile boolean destroyed, visible;
     private volatile int generation;
     private volatile CoreService coreService;
@@ -237,7 +238,25 @@ public final class MainActivity extends Activity {
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         web.addJavascriptInterface(new AppBridge(), "KafeiTVApp");
         web.addJavascriptInterface(nativePlayer.bridge(), "KafeiTVPlayer");
-        if (updater == null) updater = new AppUpdater(this);
+        if (updater == null) updater = new AppUpdater(this, new AppUpdater.Host() {
+            public boolean foreground() { return resumed && !destroyed; }
+            public boolean trusted() { return ready && web != null && !destroyed; }
+            public void allowPrompt(AppUpdater.PromptCheck result) {
+                final WebView view = web;
+                if (!foreground() || !trusted() || confirming) { result.result(false); return; }
+                view.evaluateJavascript("!!(window.KafeiTVCanShowUpdate&&window.KafeiTVCanShowUpdate())", value ->
+                        result.result(view == web && foreground() && trusted() && !confirming && "true".equals(value)));
+            }
+            public void openSettings() { handler.post(() -> {
+                if (foreground() && trusted()) web.evaluateJavascript("window.KafeiTVOpenUpdateSettings&&window.KafeiTVOpenUpdateSettings()", null);
+            }); }
+            public void restoreFocus() {
+                if (foreground() && trusted()) {
+                    web.requestFocus();
+                    web.evaluateJavascript("window.KafeiTVRestoreUpdateFocus&&window.KafeiTVRestoreUpdateFocus()", null);
+                }
+            }
+        });
         web.addJavascriptInterface(updater.new Bridge(), "KafeiUpdate");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -259,6 +278,7 @@ public final class MainActivity extends Activity {
                     view.evaluateJavascript("window.KafeiTVRestoreState&&window.KafeiTVRestoreState(" + restored + ")", null);
                 }
                 view.requestFocus(); immersive(); scheduleHealthCheck(3000);
+                handler.post(() -> { if (updater != null && ready && page == web && loadToken == generation) updater.start(); });
             }
         });
         // The WebView owns focus and controls, above the native video surface.
@@ -276,9 +296,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void restartCore() { handler.post(new Runnable() { public void run() { restart(); } }); }
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event) { if (ready && web != null && event.getAction() == KeyEvent.ACTION_DOWN) { int code = event.getKeyCode(); if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) { web.evaluateJavascript("window.MingmingTVKey&&window.MingmingTVKey(" + code + ");", null); return true; } } return super.dispatchKeyEvent(event); }
-    @Override public void onBackPressed() { if (!ready || web == null) { confirmExit(); return; } web.evaluateJavascript("window.MingmingTVBack?window.MingmingTVBack():false", new ValueCallback<String>() { public void onReceiveValue(String value) { if (!"true".equals(value)) confirmExit(); } }); }
+    @Override public void onBackPressed() { if (updater != null && updater.back()) return; if (!ready || web == null) { confirmExit(); return; } web.evaluateJavascript("window.MingmingTVBack?window.MingmingTVBack():false", new ValueCallback<String>() { public void onReceiveValue(String value) { if (!"true".equals(value)) confirmExit(); } }); }
     private void confirmExit() { if (confirming || destroyed) return; confirming = true; new AlertDialog.Builder(this).setTitle("退出球赛直播？").setNegativeButton("取消", (dialog, which) -> confirming = false).setPositiveButton("退出", (dialog, which) -> { confirming = false; finish(); }).setOnCancelListener(dialog -> confirming = false).show(); }
-    @Override protected void onResume() { super.onResume(); immersive(); if (!ready && startup != null) startup.resumeAnimation(); if (updater != null) updater.resume(); if (web != null) { web.onResume(); web.evaluateJavascript("window.KafeiTVResume&&window.KafeiTVResume()", null); } scheduleHealthCheck(0); }
-    @Override protected void onPause() { capturePageState(web, null); if (!ready && startup != null) startup.pauseAnimation(); if (nativePlayer != null) nativePlayer.pause(); if (web != null) { web.evaluateJavascript("window.MingmingTVBackground&&window.MingmingTVBackground()", null); web.onPause(); } super.onPause(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; immersive(); if (!ready && startup != null) startup.resumeAnimation(); if (updater != null) updater.resume(); if (web != null) { web.onResume(); web.evaluateJavascript("window.KafeiTVResume&&window.KafeiTVResume()", null); } scheduleHealthCheck(0); }
+    @Override protected void onPause() { resumed = false; if (updater != null) updater.pause(); capturePageState(web, null); if (!ready && startup != null) startup.pauseAnimation(); if (nativePlayer != null) nativePlayer.pause(); if (web != null) { web.evaluateJavascript("window.MingmingTVBackground&&window.MingmingTVBackground()", null); web.onPause(); } super.onPause(); }
     @Override protected void onDestroy() { destroyed = true; generation++; handler.removeCallbacksAndMessages(null); coreWorker.shutdownNow(); if (nativePlayer != null) { nativePlayer.destroy(); nativePlayer = null; } if (web != null) { web.destroy(); web = null; } if (updater != null) { updater.destroy(); updater = null; } releaseBinding(); super.onDestroy(); }
 }

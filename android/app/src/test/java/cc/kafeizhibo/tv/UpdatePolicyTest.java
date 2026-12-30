@@ -8,30 +8,31 @@ import static org.junit.Assert.fail;
 import org.junit.Test;
 
 public final class UpdatePolicyTest {
-    @Test public void triesConfiguredProxyOrderBeforeDirectUrl() {
-        String[] proxies = UpdatePolicy.proxiesForOrder(new String[]{"c", "a", "b"});
-        assertArrayEquals(new String[]{
-                "https://gh-proxy.com/",
-                "https://ghfast.top/",
-                "https://ghproxy.net/"
-        }, proxies);
-        assertArrayEquals(new String[]{
-                "https://gh-proxy.com/https://github.com/example/app/update.json",
-                "https://ghfast.top/https://github.com/example/app/update.json",
-                "https://ghproxy.net/https://github.com/example/app/update.json",
-                "https://github.com/example/app/update.json"
-        }, UpdatePolicy.sources("https://github.com/example/app/update.json", proxies));
+    @Test public void automaticProxyOrderAndDirectAreCompatibleWithLegacyChoice() {
+        String origin = "https://github.com/example/app/update.json";
+        assertArrayEquals(new String[]{"https://gh-proxy.com/" + origin, "https://v4.gh-proxy.org/" + origin,
+                "https://gh-proxy.org/" + origin, "https://ghfast.top/" + origin, origin}, UpdatePolicy.sources(origin, null));
+        assertArrayEquals(new String[]{"https://ghfast.top/" + origin, "https://gh-proxy.com/" + origin,
+                "https://v4.gh-proxy.org/" + origin, "https://gh-proxy.org/" + origin, origin},
+                UpdatePolicy.sources(origin, UpdatePolicy.legacyPreferredProxy("a,b,c")));
+        assertArrayEquals(new String[]{origin}, UpdatePolicy.sources(origin, ""));
+        assertArrayEquals(new String[]{origin}, UpdatePolicy.sources(origin, UpdatePolicy.legacyPreferredProxy("direct")));
+        assertTrue(UpdatePolicy.legacyPreferredProxy("a,a,c") == null);
+        assertTrue(UpdatePolicy.legacyPreferredProxy(null) == null);
     }
 
-    @Test public void rejectsIncompleteOrDuplicateProxyOrder() {
-        for (String[] invalid : new String[][]{{"a", "a", "c"}, {"a", "b"}, {"a", "b", "d"}}) {
-            try {
-                UpdatePolicy.normalizeProxyOrder(invalid);
-                fail("expected invalid proxy order");
-            } catch (IllegalArgumentException expected) {
-                assertTrue(expected.getMessage().contains("更新线路"));
-            }
-        }
+    @Test public void validKnownCatalogCannotBeClearedByStaleMirrorAndAttemptsExpireHourly() {
+        assertTrue(UpdatePolicy.automaticCheckDue(3600001L, 1L));
+        assertFalse(UpdatePolicy.automaticCheckDue(3600000L, 1L));
+        assertTrue(UpdatePolicy.automaticCheckDue(2L, 3L));
+        assertFalse(UpdatePolicy.acceptsCatalog(9, 8, 10, 0, false));
+        assertTrue(UpdatePolicy.acceptsCatalog(9, 8, 10, 0, true));
+        assertFalse(UpdatePolicy.acceptsCatalog(7, 8, 10, 0, true));
+        int fence = UpdatePolicy.nextRollbackFence(0, 10, 9, true);
+        assertFalse(UpdatePolicy.acceptsCatalog(10, 8, 9, fence, false));
+        assertTrue(UpdatePolicy.acceptsCatalog(11, 8, 9, fence, false));
+        assertTrue(UpdatePolicy.compatibleUpdate(9, 23, 8, 23));
+        assertFalse(UpdatePolicy.compatibleUpdate(9, 26, 8, 23));
     }
 
     @Test public void validatesUpdateManifestIdentityAndReleasePath() {

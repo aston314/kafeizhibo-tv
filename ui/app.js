@@ -25,6 +25,7 @@
   var controlsHideTimer = null;
   var roomStatusTimer = null;
   var nativeUpdateTimer = null;
+  var lastUpdateProbe = null, updatePromptAllowed = null, updateBackground = false, pendingUpdate = false;
   var frameRevealTimer = null;
   var frameRevealToken = 0;
   var playbackSessionSequence = 0;
@@ -386,7 +387,10 @@
     if (!focusById(previousFocus || 'support-wechat')) focusById('support-wechat');
   }
   function settingsMarkup() {
-    return '<section class="settings-page" aria-labelledby="settings-title"><div class="settings-card"><h2 id="settings-title">应用设置</h2><div class="settings-row"><span>当前版本</span><strong id="settings-version">' + escapeHTML(state.appVersion || '读取中…') + '</strong></div><button class="settings-action focusable" data-action="check-update" data-focus="settings-check">检查版本更新</button><div id="settings-status" class="settings-status" aria-live="polite">可手动检查新版本</div><button id="settings-download" class="settings-download focusable" data-action="download-update" data-focus="settings-download">安装新版本</button></div></section>';
+    var badge = '<svg id="settings-card-update" class="update-badge" viewBox="0 0 20 20" aria-hidden="true" focusable="false" hidden><path d="M15.5 6.6a6 6 0 1 0 .3 6.3M15.5 6.6V2.7m0 3.9h-4"/></svg>';
+    var route = window.KafeiUpdate && typeof window.KafeiUpdate.setDirectOnly === 'function'
+      ? '<div class="settings-row update-route"><span>更新线路</span><button class="settings-action settings-route focusable" data-action="update-route" data-focus="settings-route" aria-pressed="false">自动选择</button></div>' : '';
+    return '<section class="settings-page" aria-labelledby="settings-title"><div class="settings-card"><h2 id="settings-title">应用设置' + badge + '</h2><div class="settings-row"><span>当前版本</span><strong id="settings-version">' + escapeHTML(state.appVersion || '读取中…') + '</strong></div>' + route + '<button class="settings-action focusable" data-action="check-update" data-focus="settings-check">检查版本更新</button><div id="settings-status" class="settings-status" aria-live="polite">启动、回到前台或每小时检查更新，播放时不打扰。</div><div id="settings-release-notes" class="settings-status settings-release-notes" hidden></div><button id="settings-download" class="settings-download focusable" data-action="download-update" data-focus="settings-download">安装新版本</button></div></section>';
   }
   function setSettingsStatus(message, kind) {
     var status = document.getElementById('settings-status'); if (!status) return;
@@ -401,6 +405,12 @@
     var download = content.querySelector('[data-action="download-update"]');
     if (check) check.addEventListener('click', checkForUpdate);
     if (download) download.addEventListener('click', openUpdateDownload);
+    var route = content.querySelector('[data-action="update-route"]');
+    if (route) route.addEventListener('click', function () {
+      if (route.getAttribute('aria-disabled') === 'true') return;
+      window.KafeiUpdate.setDirectOnly(route.getAttribute('aria-pressed') !== 'true');
+      window.setTimeout(readNativeUpdateStatus, 250);
+    });
     if (!focusById(previousFocus && previousFocus.indexOf('settings-') === 0 ? previousFocus : 'settings-check')) focusById('settings-check');
     readNativeUpdateStatus();
     api('/health', function (err, health) {
@@ -490,32 +500,71 @@
     var rowFocus = previousFocus && previousFocus.indexOf('standing-row-') === 0 ? previousFocus : standingsFocus && standingsFocus.indexOf('standing-row-') === 0 ? standingsFocus : null;
     loadStandings(standingsLeague, rowFocus);
   }
+  function canShowUpdate() {
+    return !updateBackground && !document.hidden && !state.room && !state.supportModal && !coreRecoveryPending
+      && state.page !== 'settings' && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  }
   function readNativeUpdateStatus() {
-    if (!window.KafeiUpdate || typeof window.KafeiUpdate.getStatus !== 'function') return;
+    var bridge = window.KafeiUpdate;
+    if (!bridge || typeof bridge.getStatus !== 'function') return;
+    if (nativeUpdateTimer) { window.clearTimeout(nativeUpdateTimer); nativeUpdateTimer = null; }
+    if (updateBackground || document.hidden) return;
     try {
-      var raw = window.KafeiUpdate.getStatus(); var status = raw ? JSON.parse(raw) : null;
-      if (!status) return;
-      var check = document.querySelector('[data-action="check-update"]');
-      if (check && status.state !== 'checking') { check.disabled = false; check.textContent = '重新检查'; }
-      if (status.message) setSettingsStatus(status.message, status.state === 'error' ? 'error' : status.state === 'available' ? 'update' : '');
-      var download = document.getElementById('settings-download');
-      if (download) {
-        download.classList.toggle('is-visible', status.state === 'available' || status.state === 'ready' || status.state === 'downloading');
-        download.textContent = status.state === 'downloading' ? '取消下载' : status.state === 'ready' ? '安装更新' : '下载并安装';
+      var raw = bridge.getStatus(); var status = raw ? JSON.parse(raw) : null;
+      if (status && typeof status.state === 'string') {
+        if (typeof status.update_available === 'boolean') pendingUpdate = status.supported !== false && status.update_available;
+        var badge = document.getElementById('settings-update-badge');
+        var cardBadge = document.getElementById('settings-card-update');
+        if (badge) { if (pendingUpdate) badge.removeAttribute('hidden'); else badge.setAttribute('hidden', ''); }
+        if (cardBadge) { if (pendingUpdate) cardBadge.removeAttribute('hidden'); else cardBadge.setAttribute('hidden', ''); }
+        var nav = document.querySelector('[data-focus="nav-settings"]');
+        if (nav) nav.setAttribute('aria-label', pendingUpdate ? '设置，有新版本' : '设置');
+        var check = document.querySelector('[data-action="check-update"]');
+        var busy = status.state === 'checking' || status.state === 'downloading' || status.state === 'installing';
+        if (check) {
+          check.setAttribute('aria-disabled', busy ? 'true' : 'false');
+          check.textContent = status.state === 'checking' ? '正在检查…' : '检查版本更新';
+        }
+        var route = document.querySelector('[data-action="update-route"]');
+        if (route) {
+          route.setAttribute('aria-pressed', status.direct_only ? 'true' : 'false');
+          route.setAttribute('aria-disabled', busy ? 'true' : 'false');
+          route.textContent = status.direct_only ? 'GitHub 直连' : '自动选择';
+        }
+        if (status.message) setSettingsStatus(status.message, status.state === 'error' ? 'error' : pendingUpdate ? 'update' : '');
+        var notes = document.getElementById('settings-release-notes');
+        if (notes) { notes.textContent = pendingUpdate && status.release_notes ? status.release_notes : ''; notes.hidden = !notes.textContent; }
+        var download = document.getElementById('settings-download');
+        if (download) {
+          var showDownload = status.state === 'ready' || status.state === 'downloading' || (pendingUpdate && !busy);
+          if (!showDownload && document.activeElement === download) focusById('settings-check');
+          download.classList.toggle('is-visible', showDownload);
+          download.textContent = status.state === 'downloading' ? '取消下载' : status.state === 'ready' ? '安装更新' : '下载安装包';
+        }
       }
-      if (nativeUpdateTimer) { window.clearTimeout(nativeUpdateTimer); nativeUpdateTimer = null; }
-      if (status.state === 'checking' || status.state === 'downloading') nativeUpdateTimer = window.setTimeout(readNativeUpdateStatus, 800);
+      if (status && typeof status.state === 'string') {
+      var allowed = canShowUpdate();
+      if (allowed !== updatePromptAllowed && typeof bridge.setPromptAllowed === 'function') {
+        bridge.setPromptAllowed(allowed); updatePromptAllowed = allowed;
+      }
+      var now = Date.now();
+      if (typeof bridge.checkDue === 'function' && (lastUpdateProbe === null || now < lastUpdateProbe || now - lastUpdateProbe >= 60000)) {
+        lastUpdateProbe = now; bridge.checkDue();
+      }
+      }
     } catch (ignore) {}
+    nativeUpdateTimer = window.setTimeout(readNativeUpdateStatus, 1000);
   }
   function checkForUpdate() {
     var button = document.querySelector('[data-action="check-update"]');
     var download = document.querySelector('[data-action="download-update"]');
-    if (button) { button.disabled = true; button.textContent = '正在检查…'; }
-    if (download) { download.classList.remove('is-visible'); state.update = null; }
+    if (button && button.getAttribute('aria-disabled') === 'true') return;
+    if (button) { button.setAttribute('aria-disabled', 'true'); button.textContent = '正在检查…'; }
+    if (download && !window.KafeiUpdate) { download.classList.remove('is-visible'); state.update = null; }
     setSettingsStatus('正在检查版本信息…', '');
     if (window.KafeiUpdate && typeof window.KafeiUpdate.check === 'function') { window.KafeiUpdate.check(); window.setTimeout(readNativeUpdateStatus, 250); return; }
     api('/api/v2/update', function (err, response) {
-      if (button) { button.disabled = false; button.textContent = '重新检查'; }
+      if (button) { button.setAttribute('aria-disabled', 'false'); button.textContent = '重新检查'; }
       if (err || !response || !response.data) { setSettingsStatus('检查失败，请稍后重试。', 'error'); return; }
       var manifest = response.data;
       var latestCode = Number(manifest.version_code || 0); var currentCode = Number(state.appVersionCode || 0);
@@ -1257,8 +1306,15 @@
   window.MingmingTVKey = function (code) { var keys = { 19: 'ArrowUp', 20: 'ArrowDown', 21: 'ArrowLeft', 22: 'ArrowRight', 23: 'Enter', 66: 'Enter', 4: 'Escape' }; var key = keys[code]; if (!key) return; var event = document.createEvent('Event'); event.initEvent('keydown', true, true); Object.defineProperty(event, 'key', { value: key }); document.dispatchEvent(event); };
   window.MingmingTVBack = function () { if (state.room) { closeRoom(); return true; } if (state.supportModal) { closeSupportModal(); return true; } return false; };
   window.KafeiNativePlaybackEvent = handleNativePlaybackEvent;
-  window.MingmingTVBackground = function () { var video = document.getElementById('room-video'); if (video) video.pause(); if (window.KafeiTVPlayer && typeof window.KafeiTVPlayer.pause === 'function') window.KafeiTVPlayer.pause(); };
-  window.KafeiTVResume = function () { readNativeUpdateStatus(); };
+  window.MingmingTVBackground = function () { updateBackground = true; updatePromptAllowed = null; if (nativeUpdateTimer) { window.clearTimeout(nativeUpdateTimer); nativeUpdateTimer = null; } var video = document.getElementById('room-video'); if (video) video.pause(); if (window.KafeiTVPlayer && typeof window.KafeiTVPlayer.pause === 'function') window.KafeiTVPlayer.pause(); };
+  window.KafeiTVResume = function () { updateBackground = false; updatePromptAllowed = null; readNativeUpdateStatus(); };
+  window.KafeiTVCanShowUpdate = canShowUpdate;
+  window.KafeiTVOpenUpdateSettings = function () { if (canShowUpdate()) enterPage('settings'); };
+  window.KafeiTVRestoreUpdateFocus = function () { if (!state.room && !state.supportModal) focusById(state.focused || ('nav-' + state.page)); };
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { if (nativeUpdateTimer) window.clearTimeout(nativeUpdateTimer); nativeUpdateTimer = null; updatePromptAllowed = null; }
+    else readNativeUpdateStatus();
+  });
   window.KafeiTVSaveState = function () {
     var room = state.room;
     return { page: state.page, source: state.source, category: state.category, raketCategories: raketCategories, focused: room ? room.previous : state.focused, standingsLeague: standingsLeague, standingsFocus: standingsFocus,
@@ -1291,5 +1347,5 @@
     }
   };
   window.MingmingTVForeground = function () { };
-  window.addEventListener('load', function () { api('/health', function (err, health) { setConnection(!err && health.ready); if (!err && health) { state.appVersion = String(health.version || ''); state.appVersionCode = Number(health.versionCode || 0); } }); loadPage('card-'); });
+  window.addEventListener('load', function () { api('/health', function (err, health) { setConnection(!err && health.ready); if (!err && health) { state.appVersion = String(health.version || ''); state.appVersionCode = Number(health.versionCode || 0); } }); loadPage('card-'); readNativeUpdateStatus(); });
 }());

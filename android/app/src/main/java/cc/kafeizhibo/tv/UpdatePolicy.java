@@ -6,51 +6,48 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 final class UpdatePolicy {
     static final String MANIFEST_URL = "https://github.com/aston314/kafeizhibo-tv/releases/latest/download/update.json";
-    private static final String[] PROXY_IDS = {"a", "b", "c"};
-    private static final String[] PROXY_URLS = {"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"};
+    static final String[] BUILTIN_PROXIES = {"https://gh-proxy.com/", "https://v4.gh-proxy.org/",
+            "https://gh-proxy.org/", "https://ghfast.top/"};
     static final long MAX_APK_BYTES = 100L * 1024 * 1024;
+    static final long CHECK_INTERVAL = 60L * 60 * 1000;
+    static final long APK_RETENTION = 24L * 60 * 60 * 1000;
 
-    static String[] defaultProxyOrder() { return PROXY_IDS.clone(); }
+    // Old private settings stored IDs a,b,c. Preserve a/c preference, replace
+    // the retired ghproxy.net (b) with the next approved mirror.
+    static String legacyPreferredProxy(String value) {
+        if (value == null) return null;
+        if (value.trim().isEmpty() || "direct".equals(value)) return "";
+        String[] ids = value.split(",");
+        if (ids.length != 3 || new HashSet<>(Arrays.asList(ids)).size() != 3
+                || !Arrays.asList(ids).containsAll(Arrays.asList("a", "b", "c"))) return null;
+        return "a".equals(ids[0]) ? BUILTIN_PROXIES[3] : "c".equals(ids[0]) ? BUILTIN_PROXIES[0] : BUILTIN_PROXIES[1];
+    }
 
-    static String[] normalizeProxyOrder(String[] value) {
-        if (value == null || value.length != PROXY_IDS.length)
-            throw new IllegalArgumentException("更新线路顺序不完整");
+    static String[] sources(String origin, String selected) {
         List<String> result = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (String id : value) {
-            if (id == null || !Arrays.asList(PROXY_IDS).contains(id) || !seen.add(id))
-                throw new IllegalArgumentException("更新线路顺序无效");
-            result.add(id);
-        }
+        if (selected != null && selected.isEmpty()) return new String[]{origin};
+        if (selected != null && Arrays.asList(BUILTIN_PROXIES).contains(selected)) result.add(selected + origin);
+        for (String proxy : BUILTIN_PROXIES) if (!result.contains(proxy + origin)) result.add(proxy + origin);
+        result.add(origin);
         return result.toArray(new String[0]);
     }
 
-    static String[] proxiesForOrder(String[] value) {
-        String[] order = normalizeProxyOrder(value);
-        String[] result = new String[order.length];
-        for (int index = 0; index < order.length; index++) {
-            for (int candidate = 0; candidate < PROXY_IDS.length; candidate++) {
-                if (PROXY_IDS[candidate].equals(order[index])) result[index] = PROXY_URLS[candidate];
-            }
-        }
-        return result;
+    static boolean automaticCheckDue(long now, long last) {
+        return last <= 0 || last > now || now - last >= CHECK_INTERVAL;
     }
-
-    static String[] sources(String origin, String[] proxies) {
-        List<String> result = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        if (proxies != null) {
-            for (String value : proxies) {
-                String source = value + origin;
-                if (seen.add(source)) result.add(source);
-            }
-        }
-        if (seen.add(origin)) result.add(origin);
-        return result.toArray(new String[0]);
+    static boolean compatibleUpdate(int code, int minSdk, int installed, int device) {
+        return code > installed && minSdk <= device;
+    }
+    static boolean acceptsCatalog(int candidate, int installed, int known, int fence, boolean direct) {
+        if (candidate < installed) return false;
+        return direct || candidate >= known && (candidate == known || candidate > fence);
+    }
+    static int nextRollbackFence(int fence, int known, int candidate, boolean direct) {
+        if (direct && candidate < known) return Math.max(fence, known);
+        return candidate >= fence ? 0 : fence;
     }
 
     static void validateManifest(String packageName, int code, String name, int minSdk, long bytes,

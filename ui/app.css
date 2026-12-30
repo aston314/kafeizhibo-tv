@@ -303,3 +303,14 @@ video { position:absolute; top:0; right:0; bottom:0; left:0; width:100%; height:
   .section-head { margin:1.05em 0 .55em; }
   .art-meta { bottom:.48em; }
 }
+
+/* Static, non-focusable update state; never displaces a label or focus ring. */
+.nav-item[data-page="settings"], .settings-card h2 { position:relative; }
+.update-badge { position:absolute; width:16px; height:16px; background:#ff7a1a; color:#181d20; border-radius:50%; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; margin:0!important; }
+.update-badge[hidden] { display:none!important; }
+#settings-update-badge { right:3px; top:3px; }
+#settings-card-update { right:0; top:50%; transform:translateY(-50%); }
+.settings-action[aria-disabled="true"] { opacity:.65; }
+.settings-route { margin:0; background:#22292d; color:#f1f3f2; font-weight:500; }
+.settings-route[aria-pressed="true"] { color:#ffae6d; }
+.settings-release-notes { white-space:pre-wrap; overflow-wrap:break-word; }

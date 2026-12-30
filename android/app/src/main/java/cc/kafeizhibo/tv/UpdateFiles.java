@@ -9,7 +9,7 @@ import java.security.MessageDigest;
 final class UpdateFiles {
     interface Monitor {
         void check() throws IOException;
-        void progress(long bytes);
+        void progress(long bytes) throws IOException;
     }
 
     static void copyChecked(InputStream input, File partial, long size, String sha256, Monitor monitor) throws Exception {
