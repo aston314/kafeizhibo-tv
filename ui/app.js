@@ -452,7 +452,7 @@
     }).join('');
     var table = rows.length ? '<div class="standings-table-wrap" role="region" aria-label="' + escapeHTML((standing.league || '积分榜') + '球队列表') + '"><table class="standings-table' + (basketball ? ' is-basketball' : ' is-football') + '" aria-label="' + escapeHTML((standing.league || '积分榜') + '积分榜') + '"><colgroup>' + columns + '</colgroup><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' : emptyState('暂无积分榜数据', '当前赛季暂无可用数据', true, false);
     if (data.error) table = '<div class="state-panel standings-error"><div class="state-title">积分榜加载失败</div><div>' + escapeHTML(data.error) + '</div><button class="retry-button focusable" data-action="retry" data-focus="retry">重试</button></div>';
-    return '<section class="standings-page" aria-labelledby="standings-title"><div class="standings-heading"><div><h2 id="standings-title">' + escapeHTML(standing.league || '积分榜') + '</h2><p>' + [standing.season, standing.sport].filter(function (value) { return !!value; }).map(escapeHTML).join(' · ') + '</p></div></div>' + tabsHTML + table + '</section>';
+    return '<section class="standings-page" aria-labelledby="standings-title">' + tabsHTML + '<div class="standings-heading"><h2 id="standings-title">' + escapeHTML(standing.league || '积分榜') + '</h2><p>' + [standing.season, standing.sport].filter(function (value) { return !!value; }).map(escapeHTML).join(' · ') + '</p></div>' + table + '</section>';
   }
   function loadStandings(leagueSlug, restoreFocus) {
     var request = ++standingsRequest;
@@ -616,6 +616,7 @@
     if (paginationObserver) paginationObserver.disconnect();
     state.feeds[feedKey] = { page: 1, hasMore: false, total: null, loading: false, local: null, cursor: '' };
     pageTitle.textContent = pages[state.page][1];
+    mainArea.classList.toggle('is-standings-page', state.page === 'standings');
     categorySlot.innerHTML = state.page === 'tv' ? '' : renderCategories();
     if (state.page !== 'tv') bindFilters();
     if (state.page !== 'standings' && state.page !== 'settings' && state.page !== 'support' && state.page !== 'tv') { loadRaketCategories(); loadHiqiuCategories(); }
