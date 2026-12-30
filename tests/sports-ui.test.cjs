@@ -255,3 +255,11 @@ test('saved retired Raket source falls back to coffee without reopening a retire
   assert.equal(h.loaded[0].focus,'nav-live'); assert.equal(h.state.room,null);
   assert.doesNotMatch(h.markup(),/Raket TV|source-raket/);
 });
+
+test('page title is anchored independently of category rows', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '../ui/app.css'), 'utf8');
+  assert.equal((html.match(/id="page-title"/g) || []).length, 1);
+  assert.match(css, /h1\s*\{[^}]*align-self:flex-start/);
+  assert.match(css, /\.sports-category-row\.is-scrollable\s*\{[^}]*overflow-x:auto/);
+});
