@@ -102,6 +102,7 @@ h1 { flex:none; margin:.08em 0 0; padding:.08em 0 .08em .55em; border-left:.18em
 .standings-tabs .standings-tab:focus, .standings-tabs .standings-tab:hover { outline:0; border-color:#f1f3f2; box-shadow:none; }
 .standings-table-wrap { flex:1 1 auto; min-height:0; width:100%; overflow:auto; border:1px solid #2a3236; border-radius:.45em; background:#181d20; scrollbar-width:none; }
 .standings-table-wrap::-webkit-scrollbar { display:none; }
+.is-standings-page .standings-loading { flex:1 1 auto; width:100%; min-height:0; }
 .standings-page > .standings-error { flex:1 1 auto; min-height:0; }
 .standings-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; color:#edf0ef; font-size:1em; font-variant-numeric:tabular-nums; }
 .standings-table th, .standings-table td { padding:.44em .3em; border-bottom:1px solid #283135; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

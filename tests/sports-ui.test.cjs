@@ -27,7 +27,7 @@ function harness() {
     var resolvePlayback = selectResolvedSignal;
     selectResolvedSignal = function (index, signals, url) { resolved.push({index:index,url:url}); };
     window.testPage = { state:state, categories:currentCategories, markup:renderCategories,
-      discover:loadRaketCategories, discoverHiqiu:loadHiqiuCategories, bind:bindFilterButtons, select:selectSignal, resolve:resolvePlayback, card:matchCard, watchLogos:watchTeamLogos,
+      discoverHiqiu:loadHiqiuCategories, bind:bindFilterButtons, select:selectSignal, resolve:resolvePlayback, card:matchCard, watchLogos:watchTeamLogos,
       section:section, empty:emptyState, handleNativePlaybackEvent:handleNativePlaybackEvent,
       video:function () { return videoRef.value; }, nativeClosed:nativeClosed, nativeOpened:nativeOpened, window:window, resolution:resolution };
   }());`);
@@ -42,16 +42,6 @@ test('local HD HLS URLs become absolute before Android playback', () => {
   h.resolve(0, [{}], '/media/cctv/session/manifest', 'hls-local', 42);
   assert.equal(h.nativeOpened[0][0], 'http://127.0.0.1:12345/media/cctv/session/manifest');
   assert.equal(h.nativeOpened[0][2], 42);
-});
-
-test('Raket gets dynamic Chinese sports categories without replacing other sources or late page content', () => {
-  const h = harness(); h.state.source = 'raket'; h.discover(); h.discover();
-  assert.equal(h.requests.length, 1);
-  h.state.source = 'kafei';
-  h.requests[0].done(null, { data: { categories: [{ id: 'all', label: '全部' }, { id: 'so-volleyball', label: '排球' }, { id: 'tv', label: '<电视>' }] } });
-  assert.equal(h.row.innerHTML, 'old'); assert.ok(h.categories().some(c => c.id === 'hot'));
-  h.state.source = 'raket'; assert.ok(h.categories().some(c => c.label === '排球'));
-  assert.ok(!h.markup().includes('<电视>')); assert.ok(h.markup().includes('sports-category-row is-scrollable'));
 });
 
 test('Hiqiu gets league filters from its source adapter and keeps them horizontally browsable', () => {
@@ -69,13 +59,13 @@ test('Hiqiu gets league filters from its source adapter and keeps them horizonta
   assert.ok(h.markup().includes('data-category="league:英超"'));
 });
 
-test('switching back from a Raket-only filter resets it, but common basketball selection survives', () => {
+test('switching from a Hiqiu-only filter resets it, but common all selection survives', () => {
   const h = harness(); let click;
   const chip = { getAttribute(name) { return name === 'data-filter' ? 'source' : name === 'data-source' ? 'kafei' : 'source-kafei'; }, addEventListener(type, handler) { click = handler; } };
   h.bind({ querySelectorAll() { return [chip]; } });
-  h.state.source = 'raket'; h.state.category = '6'; click();
+  h.state.source = 'hiqiu'; h.state.category = 'league:NBA'; click();
   assert.equal(h.loaded[0].category, 'all'); assert.equal(h.loaded[0].source, 'kafei');
-  h.state.source = 'raket'; h.state.category = '2'; click(); assert.equal(h.loaded[1].category, '2');
+  h.state.source = 'hiqiu'; h.state.category = 'all'; click(); assert.equal(h.loaded[1].category, 'all');
 });
 
 test('rapidly switching commentary ignores the older resolved URL and a closed player', () => {
@@ -113,7 +103,7 @@ test('Hiqiu playback carries the required language header to WebView HLS and Med
 });
 
 test('single event cards show their title without a fabricated opponent and preserve sport/date', () => {
-  const html = harness().card({ id: 'event-1', source: 'raket', title: 'Day 4 <Final>', event: true,
+  const html = harness().card({ id: 'event-1', source: 'kafei', title: 'Day 4 <Final>', event: true,
     sport_type: 'so-other', match_date: 1796202000000, status: 'live' }, 'live');
   assert.ok(html.includes('event-title">Day 4 &lt;Final&gt;'));
   assert.ok(html.includes('event-art-mark" aria-hidden="true">其他体育</span>'));
@@ -164,11 +154,11 @@ test('source-specific logos and incomplete records render without invented value
   assert.match(hiqiu, /即将开始/);
   assert.doesNotMatch(hiqiu, /<span class="score">/);
 
-  const raket = h.card({ id: 'raket-match', source: 'raket', home_team: 'Home', away_team: 'Away',
-    home_team_logo: 'https://img.raket.example/a.png', away_team_logo: '/b.png', status: 'live' }, 'live');
-  assert.match(raket, /https:\/\/img\.raket\.example\/a\.png/);
-  assert.match(raket, /https:\/\/rakettv\.win\/b\.png/);
-  assert.doesNotMatch(raket, /<span class="score">|card-caption|art-meta/);
+  const kafei = h.card({ id: 'kafei-match', source: 'kafei', home_team: 'Home', away_team: 'Away',
+    home_team_logo: 'https://img.kafei.example/a.png', away_team_logo: '/b.png', status: 'live' }, 'live');
+  assert.match(kafei, /https:\/\/img\.kafei\.example\/a\.png/);
+  assert.match(kafei, /https:\/\/kafeizhibo\.cc\/b\.png/);
+  assert.doesNotMatch(kafei, /<span class="score">|card-caption|art-meta/);
 
   const sparse = h.card({ id: 'sparse', source: 'hiqiu', status: 'unknown' }, 'live');
   assert.doesNotMatch(sparse, /主队|客队|即将开始|直播中|已结束|undefined|<span class="score">|card-caption/);
@@ -207,7 +197,7 @@ test('source filters omit all sources and match cards keep routing data without 
   assert.doesNotMatch(filters, /全部来源|data-source="all"/);
   assert.doesNotMatch(filters, /filter-group-label|>来源<|>分类</);
   assert.match(filters, /data-filter="category" data-category="all"/);
-  assert.match(filters, /data-source="kafei"/); assert.match(filters, /data-source="hiqiu"/); assert.match(filters, /data-source="raket"/);
+  assert.match(filters, /data-source="kafei"/); assert.match(filters, /data-source="hiqiu"/); assert.doesNotMatch(filters, /data-source="raket"|Raket TV/);
   const html = h.card({ id: 'match-1', source: 'hiqiu', source_label: '嗨球直播', home_team: '主队', away_team: '客队' }, 'live');
   assert.match(html, /data-source="hiqiu"/);
   assert.doesNotMatch(html, /card-source|嗨球直播/);
@@ -252,8 +242,16 @@ test('primary source and secondary sport selection are independent semantic cont
   assert.match(html, /source-chip focusable is-selected" aria-pressed="true" data-filter="source" data-source="kafei"/);
   assert.match(html, /aria-pressed="false" data-filter="source" data-source="hiqiu"/);
   assert.match(html, /aria-pressed="true" data-filter="category" data-category="all"/);
-  h.state.source='raket'; h.state.category='2';
+  h.state.source='hiqiu'; h.state.category='basketball';
   const next=h.markup();
-  assert.match(next,/aria-pressed="true" data-filter="source" data-source="raket"/);
-  assert.match(next,/aria-pressed="true" data-filter="category" data-category="2"/);
+  assert.match(next,/aria-pressed="true" data-filter="source" data-source="hiqiu"/);
+  assert.match(next,/aria-pressed="true" data-filter="category" data-category="basketball"/);
+});
+
+test('saved retired Raket source falls back to coffee without reopening a retired room', () => {
+  const h = harness();
+  h.window.KafeiTVRestoreState({page:'live', source:'raket', category:'6', focused:'source-raket', room:{source:'raket',roomId:'123',kind:'live'}});
+  assert.equal(h.state.source,'kafei'); assert.equal(h.state.category,'all');
+  assert.equal(h.loaded[0].focus,'nav-live'); assert.equal(h.state.room,null);
+  assert.doesNotMatch(h.markup(),/Raket TV|source-raket/);
 });

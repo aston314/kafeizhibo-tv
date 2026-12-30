@@ -20,7 +20,6 @@ type Config struct {
 	StandingsUpstream string `json:"standingsUpstream"`
 	OneFootballFeed   string `json:"oneFootballFeed"`
 	OneFootballSite   string `json:"oneFootballSite"`
-	RaketUpstream     string `json:"raketUpstream"`
 	HiqiuUpstream     string `json:"hiqiuUpstream"`
 	UpdateManifest    string `json:"updateManifest"`
 }
@@ -35,7 +34,6 @@ func Load() Config {
 	cfg.StandingsUpstream = envOr("STANDINGS_UPSTREAM", envOr("XIXI_UPSTREAM", cfg.StandingsUpstream))
 	cfg.OneFootballFeed = envOr("ONEFOOTBALL_FEED", cfg.OneFootballFeed)
 	cfg.OneFootballSite = envOr("ONEFOOTBALL_SITE", cfg.OneFootballSite)
-	cfg.RaketUpstream = envOr("RAKET_UPSTREAM", cfg.RaketUpstream)
 	cfg.HiqiuUpstream = envOr("HIQIU_UPSTREAM", cfg.HiqiuUpstream)
 	cfg.UpdateManifest = envOr("UPDATE_MANIFEST_URL", cfg.UpdateManifest)
 	return cfg

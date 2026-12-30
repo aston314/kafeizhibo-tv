@@ -24,17 +24,17 @@ type Server struct {
 	standingsClient   *http.Client
 	onefootballClient *http.Client
 	competitionClient *http.Client
-	raketClient       *http.Client
-	hiqiuClient       *http.Client
-	feedTimeout       time.Duration
-	roomTimeout       time.Duration
-	playbackTimeout   time.Duration
-	mu                sync.RWMutex
-	metadata          map[string]cachedResponse
-	metadataFlights   map[string]*metadataFlight
-	tvMu              sync.Mutex
-	tvSessions        map[string]*cctvMediaSession
-	ysp               *yspResolver
+
+	hiqiuClient     *http.Client
+	feedTimeout     time.Duration
+	roomTimeout     time.Duration
+	playbackTimeout time.Duration
+	mu              sync.RWMutex
+	metadata        map[string]cachedResponse
+	metadataFlights map[string]*metadataFlight
+	tvMu            sync.Mutex
+	tvSessions      map[string]*cctvMediaSession
+	ysp             *yspResolver
 }
 
 type cachedResponse struct {
@@ -44,7 +44,7 @@ type cachedResponse struct {
 }
 
 func New(cfg product.Config, version, instance string, fixture bool) *Server {
-	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), mediaClient: newMediaUpstreamClient(), standingsClient: newUpstreamClient(), onefootballClient: newUpstreamClient(), competitionClient: &http.Client{Transport: newUpstreamTransport()}, raketClient: newUpstreamClient(), hiqiuClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse), tvSessions: make(map[string]*cctvMediaSession), ysp: newYSPResolver(cfg.DataDir)}
+	return &Server{cfg: cfg, version: version, instance: instance, fixture: fixture, updateProxies: []string{"https://ghfast.top/", "https://ghproxy.net/", "https://gh-proxy.com/"}, client: newUpstreamClient(), mediaClient: newMediaUpstreamClient(), standingsClient: newUpstreamClient(), onefootballClient: newUpstreamClient(), competitionClient: &http.Client{Transport: newUpstreamTransport()}, hiqiuClient: newUpstreamClient(), feedTimeout: 20 * time.Second, roomTimeout: 20 * time.Second, playbackTimeout: 20 * time.Second, metadata: make(map[string]cachedResponse), tvSessions: make(map[string]*cctvMediaSession), ysp: newYSPResolver(cfg.DataDir)}
 }
 
 func (s *Server) Close() {

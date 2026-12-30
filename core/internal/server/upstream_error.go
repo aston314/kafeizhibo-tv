@@ -13,8 +13,6 @@ func upstreamFailure(source string, err error) (int, string) {
 		label = "积分榜"
 	} else if source == "hiqiu" {
 		label = "嗨球直播"
-	} else if source == "raket" {
-		label = "Raket TV"
 	}
 	var networkError net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {

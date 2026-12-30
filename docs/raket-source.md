@@ -1,4 +1,4 @@
-# Raket TV 体育来源
+# Raket TV 体育来源（历史归档，v0.1.45 起已下线）
 
 2026-12-02 在 `https://rakettv.win/sports` 通过 DevTools 与独立 HTTP 请求验证。无需登录或 Cookie，未接入原站广告、聊天、投票、赔率、影视及 24/7 电视频道。
 

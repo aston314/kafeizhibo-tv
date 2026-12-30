@@ -93,7 +93,7 @@ func (s *Server) apiV2(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("source") == "hiqiu" {
 			s.hiqiuCategories(w, r)
 		} else {
-			s.raketCategories(w, r)
+			http.NotFound(w, r)
 		}
 	case r.URL.Path == "/api/v2/tv/channels":
 		s.tvChannels(w, r)
@@ -281,11 +281,15 @@ func (s *Server) aggregateFeed(w http.ResponseWriter, r *http.Request) {
 		view = "home"
 	}
 	filter := r.URL.Query().Get("source")
+	if filter == "raket" {
+		writeJSON(w, http.StatusGone, map[string]interface{}{"success": false, "code": http.StatusGone, "message": "Raket TV 已下线"})
+		return
+	}
 	if filter == "doubao" {
 		writeJSON(w, http.StatusGone, map[string]interface{}{"success": false, "code": http.StatusGone, "message": "豆包直播已下线"})
 		return
 	}
-	if filter != "" && filter != "all" && filter != "kafei" && filter != "hiqiu" && filter != "raket" {
+	if filter != "" && filter != "all" && filter != "kafei" && filter != "hiqiu" {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "code": http.StatusBadRequest, "message": "未知直播来源"})
 		return
 	}
@@ -299,8 +303,8 @@ func (s *Server) aggregateFeed(w http.ResponseWriter, r *http.Request) {
 		size = 30
 	}
 
-	sources := []string{"kafei", "hiqiu", "raket"}
-	if filter != "all" {
+	sources := []string{"kafei", "hiqiu"}
+	if filter != "" && filter != "all" {
 		sources = []string{filter}
 	}
 	results := make(chan feedResult, len(sources))
@@ -380,9 +384,6 @@ func (r feedResult) StateName() string {
 }
 
 func (s *Server) fetchFeed(r *http.Request, source, view, category string, page, size int) feedResult {
-	if source == "raket" {
-		return s.raketFeed(r, view, category, page, size)
-	}
 	if source == "hiqiu" {
 		return s.hiqiuFeed(r, view, category, page, size)
 	}
@@ -489,31 +490,7 @@ func (s *Server) fetchSource(ctx context.Context, source, requestPath string, qu
 			return flight.body, false, flight.err
 		}
 	}
-	method := http.MethodGet
-	var requestBody io.Reader
-	if source == "raket" {
-		method = http.MethodPost
-		payload := map[string]interface{}{}
-		for name := range query {
-			payload[name] = query.Get(name)
-		}
-		if date := query.Get("date"); date != "" {
-			payload["date"] = json.Number(date)
-		}
-		if query.Get("fresh") == "true" {
-			payload["fresh"] = true
-		}
-		body, marshalErr := json.Marshal(payload)
-		if marshalErr != nil {
-			return nil, false, marshalErr
-		}
-		requestBody = strings.NewReader(string(body))
-		fullPath, err = upstreamURL(base, requestPath, nil)
-		if err != nil {
-			return nil, false, err
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, method, fullPath, requestBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullPath, nil)
 	if err != nil {
 		return nil, false, err
 	}
@@ -530,12 +507,6 @@ func (s *Server) fetchSource(ctx context.Context, source, requestPath string, qu
 	}
 	if source == "standings" {
 		req.Header.Set("Referer", strings.TrimRight(base, "/")+"/")
-	}
-	if source == "raket" {
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Referer", strings.TrimRight(base, "/")+"/sports")
-		req.Header.Set("Origin", strings.TrimRight(base, "/"))
-		req = req.WithContext(withRecoverySafePost(req.Context()))
 	}
 	resp, lastErr := client.Do(req)
 	if lastErr == nil {
@@ -650,8 +621,6 @@ func (s *Server) sourceClient(source string) (string, *http.Client, error) {
 		return s.cfg.StandingsUpstream, s.standingsClient, nil
 	case "onefootball":
 		return s.cfg.OneFootballFeed, s.onefootballClient, nil
-	case "raket":
-		return s.cfg.RaketUpstream, s.raketClient, nil
 	case "hiqiu":
 		return s.cfg.HiqiuUpstream, s.hiqiuClient, nil
 	default:
@@ -723,10 +692,6 @@ func (s *Server) unifiedRoom(w http.ResponseWriter, r *http.Request) {
 		s.tvRoom(w, r, parts[1])
 		return
 	}
-	if len(parts) == 2 && parts[0] == "raket" {
-		s.raketRoom(w, r, parts[1])
-		return
-	}
 	if len(parts) == 2 && parts[0] == "hiqiu" {
 		s.hiqiuRoom(w, r, parts[1])
 		return
@@ -790,10 +755,6 @@ func (s *Server) resolvePlayback(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 3 && parts[0] == "tv" && parts[1] == "live" {
 		s.tvPlay(w, r, parts[2])
-		return
-	}
-	if len(parts) == 3 && parts[0] == "raket" && parts[1] == "live" {
-		s.raketPlay(w, r, parts[2])
 		return
 	}
 	if len(parts) == 3 && parts[0] == "hiqiu" && (parts[1] == "live" || parts[1] == "replay") {

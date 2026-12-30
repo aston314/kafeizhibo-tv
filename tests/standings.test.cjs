@@ -151,3 +151,13 @@ test('failed football keeps league choices, escapes error text, and permits retr
   h.requests[1].callback(new Error('网络连接失败'));
   assert.equal((h.content.innerHTML.match(/role="tab"/g) || []).length, 2);
 });
+
+test('standings uses a dedicated full-area loading panel and readable loading message', () => {
+  const h = harness();
+  h.load('premier-league');
+  assert.match(h.content.innerHTML, /class="state-panel standings-loading"/);
+  assert.match(h.content.innerHTML, /role="progressbar"/);
+  assert.match(h.content.innerHTML, /正在加载积分榜/);
+  const css = fs.readFileSync(path.join(__dirname, '../ui/app.css'), 'utf8');
+  assert.match(css, /\.is-standings-page \.standings-loading\s*\{[^}]*flex:1 1 auto;[^}]*width:100%;[^}]*min-height:0;/);
+});
